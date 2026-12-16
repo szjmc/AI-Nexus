@@ -1,0 +1,182 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+@import "@xyflow/react/dist/style.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-canvas: #f7f8fa;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f1f3f7;
+  --bg-elevated: #ffffff;
+  --bg-code: #0e1523;
+  --text-primary: #20242c;
+  --text-secondary: #697386;
+  --text-muted: #929aa8;
+  --border-default: #e7eaf0;
+  --border-strong: #dde1e8;
+  --divider: #eceef2;
+  --accent: #315eab;
+  --accent-hover: #284e8f;
+  --accent-soft: #eef3fb;
+  --accent-text: #315eab;
+  --success: #25865a;
+  --success-soft: #e7f4ed;
+  --warning: #b7791f;
+  --warning-soft: #fdf3e2;
+  --error: #c44545;
+  --error-soft: #fdeaec;
+  --shadow-card-value: 0 1px 2px rgba(32, 36, 44, 0.05);
+}
+
+.dark {
+  --bg-canvas: #0f141c;
+  --bg-surface: #151c26;
+  --bg-subtle: #1b2230;
+  --bg-elevated: #1a2230;
+  --bg-code: #0b111c;
+  --text-primary: #e7ebf1;
+  --text-secondary: #b4bcc7;
+  --text-muted: #8892a0;
+  --border-default: #232c3a;
+  --border-strong: #2d3748;
+  --divider: #212a38;
+  --accent: #8faee6;
+  --accent-hover: #a8c1ef;
+  --accent-soft: rgba(126, 162, 232, 0.14);
+  --accent-text: #a9c3f0;
+  --success: #55c48c;
+  --success-soft: rgba(85, 196, 140, 0.12);
+  --warning: #e0a458;
+  --warning-soft: rgba(224, 164, 88, 0.12);
+  --error: #ef7a7a;
+  --error-soft: rgba(239, 122, 122, 0.12);
+  --shadow-card-value: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), var(--font-noto-sc), ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+* {
+  border-color: var(--border-default);
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: rgba(49, 94, 171, 0.18);
+}
+
+/* Subtle engineering background helpers */
+.bg-tech-dots {
+  background-size: 18px 18px;
+  background-image: radial-gradient(var(--border-strong) 0.8px, transparent 0.8px);
+}
+
+/* Surface helpers */
+.nx-canvas { background-color: var(--bg-canvas); }
+.nx-surface { background-color: var(--bg-surface); }
+.nx-subtle { background-color: var(--bg-subtle); }
+.nx-elevated { background-color: var(--bg-elevated); }
+
+/* Scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 0;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+/* Article / document typography */
+.nx-article {
+  font-size: 15px;
+  line-height: 1.82;
+  color: var(--text-secondary);
+}
+.nx-article p { margin: 0.7rem 0; }
+.nx-article strong { color: var(--text-primary); font-weight: 600; }
+.nx-article em { font-style: normal; color: var(--text-primary); font-weight: 500; }
+.nx-article ul, .nx-article ol { margin: 0.6rem 0 0.8rem; }
+.nx-article li { margin: 0.3rem 0; }
+
+.nx-prose-h1 { font-size: 27px; line-height: 1.3; font-weight: 700; color: var(--text-primary); letter-spacing: -0.015em; }
+.nx-prose-h2 { font-size: 19px; line-height: 1.35; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em; }
+.nx-prose-h3 { font-size: 15.5px; line-height: 1.4; font-weight: 650; color: var(--text-primary); }
+
+.nx-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 1px solid var(--border-default);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  border-radius: 4px;
+  padding: 0.1rem 0.5rem;
+  font-size: 11.5px;
+  line-height: 1.5;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* KaTeX refinement */
+.katex-display {
+  margin: 0.9rem 0 !important;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.85rem 1.05rem;
+  border-radius: 8px;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  text-align: center;
+}
+.katex {
+  font-size: 1.06em;
+}
+
+/* React Flow */
+.react-flow__node {
+  font-family: var(--font-sans);
+}
+.react-flow__background {
+  background-color: var(--bg-surface);
+}
+.react-flow__controls button {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  border-color: var(--border-default);
+}
+.react-flow__controls button:hover {
+  background-color: var(--bg-subtle);
+}
+.react-flow__minimap {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+}
+
+/* Plain utility for card elevation (works in both themes) */
+.shadow-card {
+  box-shadow: var(--shadow-card-value);
+}
