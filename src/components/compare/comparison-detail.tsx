@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { NodeInlineVisualizer } from "@/components/node-inline-visualizer";
-import { ArchitecturePreview } from "@/components/compare/architecture-preview";
+import { ArchitectureSandbox } from "@/components/compare/architecture-sandbox";
 import { ComparisonMatrix } from "@/components/compare/comparison-matrix";
 import { DecisionConfigurator } from "@/components/compare/decision-configurator";
 import { TechnologyDecisionLab } from "@/components/compare/technology-decision-lab";
+import type { ComparisonRecommendationResult } from "@/lib/compare-recommendations";
 import {
   ArrowLeft,
   ArrowRight,
@@ -19,6 +20,13 @@ import {
   Info,
   Layers3,
   Network,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRight,
+  Waypoints,
+  Scale,
+  Target,
+  Boxes,
 } from "lucide-react";
 import {
   getComparisonDimensionValue,
@@ -61,31 +69,111 @@ interface RelatedDataState {
   loading: boolean;
 }
 
-const QUICK_LINKS = [
-  { id: "overview", label: "技术卡片" },
-  { id: "principle-visualization", label: "A/B 执行实验" },
-  { id: "knowledge-visualizations", label: "知识交互图" },
-  { id: "matrix", label: "能力矩阵" },
-  { id: "architecture-preview", label: "架构组合" },
-  { id: "decision-guide", label: "需求配置器" },
-  { id: "evidence", label: "知识与项目" },
+type StudioView = "overview" | "principles" | "matrix" | "business" | "architecture" | "practice";
+type StudioViewSpec = { id: StudioView; label: string; description: string; icon: React.ComponentType<{ className?: string }> };
+
+const STUDIO_VIEWS: StudioViewSpec[] = [
+  { id: "overview", label: "技术概览", description: "候选定位、适用场景与专题边界。", icon: Compass },
+  { id: "principles", label: "原理对比", description: "共享任务与参数的双画布本地教学实验。", icon: Waypoints },
+  { id: "matrix", label: "能力矩阵", description: "筛选原始维度，查看差异与单元格详情。", icon: Scale },
+  { id: "business", label: "业务决策", description: "用专题 Schema 表达需求、条件、权衡与风险。", icon: Target },
+  { id: "architecture", label: "架构沙盒", description: "编辑组件与连线，检查依赖和未验证项。", icon: Boxes },
+  { id: "practice", label: "工程实践", description: "关联现有知识、图谱、项目与学习记录。", icon: BookOpen },
 ];
+
+const SIDEBAR_PREFERENCE_EVENT = "ai-nexus-studio-sidebar-change";
+function subscribeSidebarPreference(listener: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("storage", listener);
+  window.addEventListener(SIDEBAR_PREFERENCE_EVENT, listener);
+  return () => {
+    window.removeEventListener("storage", listener);
+    window.removeEventListener(SIDEBAR_PREFERENCE_EVENT, listener);
+  };
+}
+function getSidebarPreferenceSnapshot() {
+  try { return localStorage.getItem("ai-nexus-studio-sidebar") ?? "expanded"; } catch { return "expanded"; }
+}
+const getSidebarPreferenceServerSnapshot = () => "expanded";
+
+const LEGACY_HASH_VIEW: Record<string, StudioView> = {
+  overview: "overview",
+  "principle-visualization": "principles",
+  "knowledge-visualizations": "practice",
+  matrix: "matrix",
+  "architecture-preview": "architecture",
+  "decision-guide": "business",
+  "legacy-decision-guide": "business",
+  evidence: "practice",
+};
+
+function readStudioView(): StudioView {
+  if (typeof window === "undefined") return "overview";
+  const requested = new URLSearchParams(window.location.search).get("view");
+  if (STUDIO_VIEWS.some((view) => view.id === requested)) return requested as StudioView;
+  const legacyHash = decodeURIComponent(window.location.hash.replace(/^#/, ""));
+  return LEGACY_HASH_VIEW[legacyHash] ?? "overview";
+}
+
+function StudioNavButtons({
+  activeView,
+  collapsed = false,
+  source,
+  onSelect,
+}: {
+  activeView: StudioView;
+  collapsed?: boolean;
+  source: "desktop" | "mobile";
+  onSelect: (view: StudioView) => void;
+}) {
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const current = STUDIO_VIEWS.findIndex((view) => view.id === activeView);
+    const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? STUDIO_VIEWS.length - 1 : (current + (event.key === "ArrowRight" ? 1 : -1) + STUDIO_VIEWS.length) % STUDIO_VIEWS.length;
+    const next = STUDIO_VIEWS[nextIndex];
+    onSelect(next.id);
+    document.getElementById(`studio-${source}-tab-${next.id}`)?.focus();
+  };
+  return <>{STUDIO_VIEWS.map((view, index) => {
+    const Icon = view.icon;
+    const active = activeView === view.id;
+    return <button key={view.id} type="button" role="tab" id={`studio-${source}-tab-${view.id}`} aria-selected={active} aria-controls={`studio-panel-${view.id}`} tabIndex={active ? 0 : -1} title={collapsed ? view.label : undefined} onClick={() => onSelect(view.id)} onKeyDown={handleKeyDown} className={`group flex min-h-10 shrink-0 items-center gap-2.5 rounded-md border px-2.5 text-left text-[10px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${collapsed ? "w-10 justify-center px-0" : source === "mobile" ? "w-auto min-w-max" : "w-full"} ${active ? "border-[var(--accent)]/30 bg-[var(--accent-soft)] text-[var(--accent-text)]" : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-default)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"}`}><Icon className="h-4 w-4 shrink-0" />{!collapsed && <><span className="min-w-0 flex-1">{view.label}</span>{source === "desktop" && <span className="font-mono text-[8px] opacity-50">0{index + 1}</span>}</>}</button>;
+  })}</>;
+}
 
 export function ComparisonDetail({ comparison, comparisons }: ComparisonDetailProps) {
   const [answers, setAnswers] = useState<DecisionAnswer>({});
   const [relatedData, setRelatedData] = useState<RelatedDataState>({ knowledge: [], projects: [], relations: [], projectTasks: {}, visualizations: [], evidence: [], loading: true });
+  const [activeView, setActiveView] = useState<StudioView>("overview");
+  const sidebarCollapsed = useSyncExternalStore(subscribeSidebarPreference, getSidebarPreferenceSnapshot, getSidebarPreferenceServerSnapshot) === "collapsed";
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [selectedCandidates, setSelectedCandidates] = useState<[number, number]>([0, Math.min(1, Math.max(0, comparison.itemsJson.length - 1))]);
+  const [recommendation, setRecommendation] = useState<ComparisonRecommendationResult | null>(null);
   const listPosition = comparisons.findIndex((item) => item.slug === comparison.slug);
   const previous = listPosition > 0 ? comparisons[listPosition - 1] : null;
   const next = listPosition >= 0 && listPosition < comparisons.length - 1 ? comparisons[listPosition + 1] : null;
 
   useEffect(() => {
-    if (relatedData.loading || !window.location.hash) return;
-    const targetId = decodeURIComponent(window.location.hash.replace(/^#/, ""));
-    const frame = window.requestAnimationFrame(() => {
-      document.getElementById(targetId)?.scrollIntoView({ block: "start" });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [comparison.slug, relatedData.loading]);
+    const syncView = () => setActiveView(readStudioView());
+    syncView();
+    window.addEventListener("popstate", syncView);
+    window.addEventListener("hashchange", syncView);
+    return () => {
+      window.removeEventListener("popstate", syncView);
+      window.removeEventListener("hashchange", syncView);
+    };
+  }, [comparison.slug]);
+
+  const selectView = useCallback((view: StudioView) => {
+    setActiveView(view);
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", view);
+    url.hash = "";
+    window.history.pushState({ studioView: view }, "", url);
+  }, []);
+  const onCandidatesChange = useCallback((next: [number, number]) => setSelectedCandidates(next), []);
+  const onRecommendationChange = useCallback((next: ComparisonRecommendationResult) => setRecommendation(next), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -172,51 +260,48 @@ export function ComparisonDetail({ comparison, comparisons }: ComparisonDetailPr
   const validDecisionSteps = comparison.decisionTreeJson.filter((step) => typeof step.question === "string" && typeof step.yes === "string" && typeof step.no === "string");
 
   return (
-    <div className="mx-auto max-w-[1600px] px-4 pb-12 pt-5 sm:px-6 lg:px-8">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <Link href="/compare" className="inline-flex min-h-9 items-center gap-2 rounded-md px-2 text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]">
-          <ArrowLeft className="h-3.5 w-3.5" /> 返回专题目录
-        </Link>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link href="/knowledge" className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent-text)]"><BookOpen className="h-3.5 w-3.5" />知识库</Link>
-          <Link href="/graph" className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent-text)]"><Network className="h-3.5 w-3.5" />知识图谱</Link>
+    <div className="flex h-[calc(100svh-4rem)] min-h-[560px] flex-col overflow-hidden border-t border-[var(--border-default)] bg-[var(--surface-region)]">
+      <header className="z-20 flex min-h-14 shrink-0 items-center gap-2 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-3 sm:px-4">
+        <Link href="/compare" aria-label="返回专题目录" title="返回专题目录" className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"><ArrowLeft className="h-3.5 w-3.5" /><span className="hidden sm:inline">专题目录</span></Link>
+        <span className="hidden h-6 w-px bg-[var(--border-default)] sm:block" aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1.5 text-[8px] font-semibold uppercase tracking-[0.13em] text-[var(--text-muted)]"><span className="shrink-0 text-[var(--accent-text)]">{comparison.category}</span><span aria-hidden="true">/</span><span className="truncate">Technology Decision Studio</span></div>
+          <h1 className="mt-0.5 truncate text-[13px] font-semibold leading-5 text-[var(--text-primary)] sm:text-sm" title={comparison.title}>{comparison.title}</h1>
         </div>
-      </div>
-
-      <header className="overflow-hidden rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)]">
-        <div className="h-1 bg-[var(--accent)]" />
-        <div className="grid gap-7 p-5 sm:p-7 lg:grid-cols-[minmax(0,1fr)_220px] lg:items-end lg:p-8">
-          <div className="min-w-0">
-            <div className="mb-3 flex flex-wrap items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
-              <span className="text-[var(--accent-text)]">{comparison.category}</span>
-              <span aria-hidden="true">·</span>
-              <span>Technology Decision Studio</span>
-            </div>
-            <h1 className="max-w-5xl break-words text-2xl font-bold leading-tight text-[var(--text-primary)] sm:text-3xl">{comparison.title}</h1>
-            <p className="mt-3 max-w-4xl text-sm leading-7 text-[var(--text-secondary)]">{comparison.summary}</p>
-            {comparison.officialNotes && (
-              <div className="mt-5 flex max-w-4xl items-start gap-2.5 rounded-md border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-3.5 py-3 text-xs leading-6 text-[var(--text-primary)]">
-                <Info className="mt-1 h-4 w-4 shrink-0 text-[var(--accent-text)]" />
-                <div><span className="mr-1 font-semibold text-[var(--accent-text)]">专题边界 / 参考备注</span>{comparison.officialNotes}</div>
-              </div>
-            )}
-          </div>
-          <div className="grid grid-cols-2 gap-3 border-t border-[var(--border-default)] pt-4 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
-            <Metric value={comparison.itemsJson.length} label="方案条目" />
-            <Metric value={comparison.dimensionsJson.length} label="对照维度" />
-            <Metric value={validDecisionSteps.length} label="现有决策提示" />
-            <Metric value={relatedData.loading ? null : relatedKnowledge.length + relatedProjects.length} label="已发现联动项" />
-          </div>
+        <div className="hidden items-center gap-1 md:flex">
+          {previous && <Link href={`/compare/${encodeURIComponent(previous.slug)}`} aria-label={`上一个专题：${previous.title}`} title={`上一个专题：${previous.title}`} className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent-text)]"><ArrowLeft className="h-3.5 w-3.5" /></Link>}
+          {next && <Link href={`/compare/${encodeURIComponent(next.slug)}`} aria-label={`下一个专题：${next.title}`} title={`下一个专题：${next.title}`} className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent-text)]"><ArrowRight className="h-3.5 w-3.5" /></Link>}
         </div>
+        <button type="button" onClick={() => setDetailsOpen((value) => !value)} aria-expanded={detailsOpen} aria-label={detailsOpen ? "关闭专题详情面板" : "打开专题详情面板"} className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-[9px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${detailsOpen ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]" : "border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--accent)]"}`}><PanelRight className="h-3.5 w-3.5" /><span className="hidden sm:inline">专题详情</span></button>
       </header>
 
-      <nav aria-label="专题页面分区" className="sticky top-14 z-20 -mx-1 mt-4 overflow-x-auto rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)]/95 px-2 py-2 backdrop-blur">
-        <div className="flex min-w-max items-center gap-1">
-          {QUICK_LINKS.map((item) => <a key={item.id} href={`#${item.id}`} className="rounded px-3 py-2 text-[11px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--accent-text)]">{item.label}</a>)}
-        </div>
-      </nav>
+      <div className="flex min-h-0 flex-1">
+        <aside className={`hidden shrink-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-surface)] transition-[width] duration-200 lg:flex ${sidebarCollapsed ? "w-[60px]" : "w-[222px]"}`} aria-label="工作区导航">
+          <div className={`flex h-12 shrink-0 items-center border-b border-[var(--border-default)] px-2 ${sidebarCollapsed ? "justify-center" : "justify-between px-3"}`}>
+            {!sidebarCollapsed && <div><div className="text-[9px] font-semibold text-[var(--text-primary)]">工作区</div><div className="text-[7px] text-[var(--text-muted)]">6 个独立视图</div></div>}
+            <button type="button" onClick={() => { const next = !sidebarCollapsed; try { localStorage.setItem("ai-nexus-studio-sidebar", next ? "collapsed" : "expanded"); window.dispatchEvent(new Event(SIDEBAR_PREFERENCE_EVENT)); } catch { /* optional preference */ } }} aria-label={sidebarCollapsed ? "展开工作区导航" : "折叠工作区导航"} aria-expanded={!sidebarCollapsed} title={sidebarCollapsed ? "展开导航" : "折叠导航"} className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">{sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}</button>
+          </div>
+          <nav className={`flex-1 space-y-1 overflow-y-auto p-2 ${sidebarCollapsed ? "flex flex-col items-center" : ""}`} role="tablist" aria-label="Technology Decision Studio 视图" aria-orientation="vertical"><StudioNavButtons activeView={activeView} collapsed={sidebarCollapsed} source="desktop" onSelect={selectView} /></nav>
+          {!sidebarCollapsed && <div className="border-t border-[var(--border-default)] p-3 text-[8px] leading-4 text-[var(--text-muted)]"><div className="font-semibold text-[var(--text-secondary)]">AI Nexus</div><div>技术知识 · 方案对比 · 工程验证</div></div>}
+        </aside>
 
-      <section id="overview" className="mt-8 scroll-mt-28" aria-labelledby="overview-heading">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1.5 lg:hidden" role="tablist" aria-label="Technology Decision Studio 视图" aria-orientation="horizontal"><StudioNavButtons activeView={activeView} source="mobile" onSelect={selectView} /></nav>
+          <div className="flex min-h-0 flex-1">
+            <main className="min-w-0 flex-1 overflow-y-auto overscroll-contain focus:outline-none" id="studio-main" tabIndex={-1}>
+              <div className="mx-auto w-full max-w-[1680px] space-y-4 p-3 sm:space-y-5 sm:p-5 xl:p-6">
+                <div id="studio-panel-overview" role="tabpanel" aria-labelledby="studio-desktop-tab-overview" tabIndex={0} className={activeView === "overview" ? "space-y-4" : "hidden"}>
+                  <section className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5" aria-labelledby="workspace-summary-heading">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div className="min-w-0 flex-1"><div className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--accent-text)]">01 / TECHNOLOGY OVERVIEW</div><h2 id="workspace-summary-heading" className="mt-1 text-lg font-bold text-[var(--text-primary)]">专题摘要与方案范围</h2><p className="mt-2 max-w-4xl text-[11px] leading-6 text-[var(--text-secondary)]">{comparison.summary}</p></div>
+                      <div className="grid min-w-[200px] grid-cols-2 gap-x-5 gap-y-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2.5"><Metric value={comparison.itemsJson.length} label="候选方案" /><Metric value={comparison.dimensionsJson.length} label="矩阵维度" /><Metric value={validDecisionSteps.length} label="原始决策提示" /><Metric value={relatedData.loading ? null : relatedKnowledge.length + relatedProjects.length} label="关联知识 / 项目" /></div>
+                    </div>
+                    <div className="mt-4 grid gap-2 border-t border-[var(--border-default)] pt-3 sm:grid-cols-2">
+                      {(["A", "B"] as const).map((side, slot) => <label key={side} className="grid gap-1 text-[8px] font-medium text-[var(--text-muted)]">共享候选 {side}<select aria-label={`共享候选 ${side}`} value={String(selectedCandidates[slot])} onChange={(event) => setSelectedCandidates((current) => { const updated: [number, number] = [...current]; updated[slot] = Number(event.target.value); return updated; })} className="min-h-9 w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 text-[10px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]">{comparison.itemsJson.map((item, index) => <option key={`${comparison.slug}-${side}-${index}`} value={String(index)}>{getComparisonItemLabel(item, index)}</option>)}</select></label>)}
+                    </div>
+                    {comparison.officialNotes && <details className="mt-3 rounded-md border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-3"><summary className="cursor-pointer py-2 text-[9px] font-semibold text-[var(--accent-text)]">专题边界与版本备注</summary><p className="border-t border-[var(--accent)]/20 py-2.5 text-[9px] leading-5 text-[var(--text-secondary)]">{comparison.officialNotes}</p></details>}
+                  </section>
+                        <section id="overview" className="scroll-mt-4" aria-labelledby="overview-heading">
         <SectionHeading id="overview-heading" eyebrow="01 / UNDERSTAND" title="候选技术逐项完整展示" description="逐一列出专题中的全部候选技术及其每个数据维度；并列展示用于理解差异，不预设相互依赖或互斥。" icon={<Compass className="h-4 w-4" />} />
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {comparison.itemsJson.map((item, index) => (
@@ -224,30 +309,14 @@ export function ComparisonDetail({ comparison, comparisons }: ComparisonDetailPr
           ))}
         </div>
       </section>
-
-      <TechnologyDecisionLab key={comparison.slug} comparison={comparison} />
-
-      <section id="knowledge-visualizations" className="mt-6 scroll-mt-28" aria-labelledby="knowledge-visualizations-heading">
-        <details className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
-          <summary className="cursor-pointer list-none"><SectionHeading id="knowledge-visualizations-heading" eyebrow="01C / REUSED KNOWLEDGE VISUALS" title="保留的知识节点交互原理视图" description="继续复用专题匹配到的知识库交互模块；它们属于知识条目教学组件，不等同于上方双方案执行图。" icon={<Compass className="h-4 w-4" />} /></summary>
-          {relatedData.loading ? <InlineLoading label="正在匹配可复用的知识可视化…" /> : relatedData.visualizations.length > 0 ? (
-            <div className="mt-3 grid gap-4 2xl:grid-cols-2">
-              {relatedData.visualizations.map((entry) => (
-                <div key={entry.slug} className="min-w-0">
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><div><div className="text-[10px] font-semibold text-[var(--text-primary)]">{entry.title}</div><div className="mt-0.5 text-[9px] text-[var(--text-muted)]">知识条目内已有的交互模块</div></div><Link href={`/knowledge/${encodeURIComponent(entry.slug)}#sec-vis`} className="inline-flex items-center gap-1 text-[10px] text-[var(--accent-text)] hover:underline">打开完整知识条目 <ArrowUpRight className="h-3 w-3" /></Link></div>
-                  <NodeInlineVisualizer vis={entry.visualization} />
                 </div>
-              ))}
-            </div>
-          ) : <EmptyRelated label="没有匹配到带交互可视化的知识条目。此处不绘制臆造的静态原理图；可从下方知识条目搜索/图谱链接继续查看现有资料。" />}
-        </details>
-      </section>
 
-      <ComparisonMatrix key={comparison.slug} comparison={comparison} knowledge={relatedData.knowledge} relations={relatedData.relations} />
-      <ArchitecturePreview comparison={comparison} />
-
-      <DecisionConfigurator comparison={comparison} />
-      <section id="legacy-decision-guide" className="mt-5 scroll-mt-28" aria-labelledby="decision-heading">
+                <div id="studio-panel-principles" role="tabpanel" aria-labelledby="studio-desktop-tab-principles" tabIndex={0} className={activeView === "principles" ? "min-w-0" : "hidden"}><TechnologyDecisionLab key={comparison.slug} comparison={comparison} initialCandidates={selectedCandidates} onCandidatesChange={onCandidatesChange} active={activeView === "principles"} /></div>
+                <div id="studio-panel-matrix" role="tabpanel" aria-labelledby="studio-desktop-tab-matrix" tabIndex={0} className={activeView === "matrix" ? "min-w-0" : "hidden"}><ComparisonMatrix key={comparison.slug} comparison={comparison} knowledge={relatedData.knowledge} relations={relatedData.relations} /></div>
+                <div id="studio-panel-business" role="tabpanel" aria-labelledby="studio-desktop-tab-business" tabIndex={0} className={activeView === "business" ? "min-w-0 space-y-3" : "hidden"}>      <DecisionConfigurator comparison={comparison} onResultChange={onRecommendationChange} />      <details className="mt-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)]">
+        <summary className="cursor-pointer list-none px-4 py-3 text-[10px] font-semibold text-[var(--text-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">展开原始专题 Yes / No 提示（保留原有学习路径，不参与规则结果）</summary>
+        <div className="border-t border-[var(--border-default)] p-3 sm:p-4">
+      <section id="legacy-decision-guide" className="scroll-mt-4" aria-labelledby="decision-heading">
         <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)]">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-default)] px-4 py-4 sm:px-5">
             <SectionHeading id="decision-heading" eyebrow="03B / PRESERVED EDITORIAL GUIDE" title="保留原始 Yes / No 专题提示" description="原有编辑提示和路径记录继续保留，供对照专题原文；主要业务推荐请使用上方按专题参数计算的需求配置器。" icon={<GitFork className="h-4 w-4" />} />
@@ -291,9 +360,28 @@ export function ComparisonDetail({ comparison, comparisons }: ComparisonDetailPr
           )}
         </div>
       </section>
+        </div>
+      </details></div>
+                <div id="studio-panel-architecture" role="tabpanel" aria-labelledby="studio-desktop-tab-architecture" tabIndex={0} className={activeView === "architecture" ? "min-w-0" : "hidden"}><ArchitectureSandbox comparison={comparison} selectedCandidates={selectedCandidates} recommendation={recommendation} /></div>
+                <div id="studio-panel-practice" role="tabpanel" aria-labelledby="studio-desktop-tab-practice" tabIndex={0} className={activeView === "practice" ? "min-w-0 space-y-4" : "hidden"}>      <section id="knowledge-visualizations" className="scroll-mt-4" aria-labelledby="knowledge-visualizations-heading">
+        <details className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
+          <summary className="cursor-pointer list-none"><SectionHeading id="knowledge-visualizations-heading" eyebrow="01C / REUSED KNOWLEDGE VISUALS" title="保留的知识节点交互原理视图" description="继续复用专题匹配到的知识库交互模块；它们属于知识条目教学组件，不等同于上方双方案执行图。" icon={<Compass className="h-4 w-4" />} /></summary>
+          {relatedData.loading ? <InlineLoading label="正在匹配可复用的知识可视化…" /> : relatedData.visualizations.length > 0 ? (
+            <div className="mt-3 grid gap-4 2xl:grid-cols-2">
+              {relatedData.visualizations.map((entry) => (
+                <div key={entry.slug} className="min-w-0">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><div><div className="text-[10px] font-semibold text-[var(--text-primary)]">{entry.title}</div><div className="mt-0.5 text-[9px] text-[var(--text-muted)]">知识条目内已有的交互模块</div></div><Link href={`/knowledge/${encodeURIComponent(entry.slug)}#sec-vis`} className="inline-flex items-center gap-1 text-[10px] text-[var(--accent-text)] hover:underline">打开完整知识条目 <ArrowUpRight className="h-3 w-3" /></Link></div>
+                  <NodeInlineVisualizer vis={entry.visualization} />
+                </div>
+              ))}
+            </div>
+          ) : <EmptyRelated label="没有匹配到带交互可视化的知识条目。此处不绘制臆造的静态原理图；可从下方知识条目搜索/图谱链接继续查看现有资料。" />}
+        </details>
+      </section>
 
-      <section id="evidence" className="mt-9 scroll-mt-28" aria-labelledby="evidence-heading">
+      <section id="evidence" className="scroll-mt-4" aria-labelledby="evidence-heading">
         <SectionHeading id="evidence-heading" eyebrow="04 / TRACE CONTEXT" title="知识、图谱与项目联动" description="候选链接按专题中的技术名称与现有知识条目、项目技术栈/技术选择文本匹配；它们是导航线索，不表示技术依赖或替代关系。" icon={<Layers3 className="h-4 w-4" />} />
+        <div className="mt-3 flex items-start gap-2 rounded-lg border border-[var(--warning)]/30 bg-[var(--warning-soft)] px-3 py-2.5 text-[9px] leading-5 text-[var(--text-secondary)]"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--warning)]" /><p><span className="font-semibold text-[var(--warning)]">数据类型说明：</span>知识条目、图谱关系与学习进度来自当前 AI Nexus 数据接口；下列项目记录是仓库维护的教学案例数据（含预期目标 / 教学模拟），不是外部真实客户部署证明或线上实测指标。</p></div>
         <div className="mt-3 grid gap-4 xl:grid-cols-2">
           <div className="min-w-0 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
             <div className="flex items-center justify-between gap-3 border-b border-[var(--border-default)] pb-3">
@@ -357,7 +445,7 @@ export function ComparisonDetail({ comparison, comparisons }: ComparisonDetailPr
                     <article key={project.slug} className="py-3 first:pt-2 last:pb-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <Link href={`/projects/${encodeURIComponent(project.slug)}`} className="text-xs font-semibold text-[var(--text-primary)] hover:text-[var(--accent-text)]">{project.title}</Link>
-                        <span className="font-mono text-[9px] text-[var(--text-muted)]">{project.code}</span>
+                        <span className="font-mono text-[9px] text-[var(--text-muted)]">{project.code}</span><span className="rounded border border-[var(--warning)]/25 bg-[var(--warning-soft)] px-1.5 py-0.5 text-[7px] text-[var(--warning)]">教学案例 · 本地项目数据</span>
                         <Link href={`/projects/${encodeURIComponent(project.slug)}`} className="ml-auto inline-flex items-center gap-1 text-[9px] text-[var(--accent-text)] hover:underline">项目架构 / 任务 <ArrowUpRight className="h-3 w-3" /></Link>
                       </div>
                       <p className="mt-1 text-[10px] text-[var(--text-muted)]">{project.industry} · 技术名称/选型记录命中：{matchedTerms.join("、")}</p>
@@ -382,12 +470,24 @@ export function ComparisonDetail({ comparison, comparisons }: ComparisonDetailPr
             <p><span className="font-semibold text-[var(--text-primary)]">版本与参考依据：</span>{comparison.officialNotes} 具体来源和更新时间以关联知识条目为准；当前对比记录没有独立的结构化引文字段。</p>
           </div>
         )}
-      </section>
-
-      <div className="mt-10 grid gap-3 border-t border-[var(--border-default)] pt-5 sm:grid-cols-2">
-        {previous ? <TopicPager direction="previous" comparison={previous} /> : <div />}
-        {next ? <TopicPager direction="next" comparison={next} /> : <div />}
+      </section></div>
+              </div>
+            </main>
+            {detailsOpen && <>
+              <button type="button" aria-label="关闭专题详情面板" onClick={() => setDetailsOpen(false)} className="fixed inset-0 z-30 bg-black/25 xl:hidden" />
+              <aside className="fixed inset-x-0 bottom-0 z-40 max-h-[78svh] overflow-y-auto rounded-t-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-lg xl:static xl:z-auto xl:max-h-none xl:w-[320px] xl:shrink-0 xl:rounded-none xl:border-y-0 xl:border-r-0 xl:border-l xl:shadow-none" aria-label="专题详情面板">
+                <div className="sticky top-0 flex items-center justify-between gap-3 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3"><div><div className="text-[9px] font-semibold uppercase tracking-wide text-[var(--accent-text)]">DETAIL INSPECTOR</div><h2 className="mt-0.5 text-xs font-semibold text-[var(--text-primary)]">专题与候选详情</h2></div><button type="button" onClick={() => setDetailsOpen(false)} aria-label="关闭详情面板" className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-subtle)]"><span aria-hidden="true">×</span></button></div>
+                <div className="space-y-4 p-4"><section><div className="text-[8px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">TOPIC SCOPE</div><p className="mt-1.5 text-[10px] leading-5 text-[var(--text-secondary)]">{comparison.summary}</p>{comparison.officialNotes && <p className="mt-2 border-l-2 border-[var(--accent)]/50 pl-2.5 text-[8px] leading-4 text-[var(--text-muted)]">{comparison.officialNotes}</p>}</section>
+                  {selectedCandidates.map((index, slot) => { const item = comparison.itemsJson[index] ?? comparison.itemsJson[0]; const name = getComparisonItemLabel(item, index); return <section key={`${slot}-${name}`} className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3"><div className="flex items-center justify-between gap-2"><span className="text-[8px] font-semibold uppercase tracking-wide text-[var(--accent-text)]">方案 {slot === 0 ? "A" : "B"}</span><span className="rounded border border-[var(--border-default)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[7px] text-[var(--text-muted)]">候选 {index + 1}</span></div><h3 className="mt-1 text-[11px] font-semibold text-[var(--text-primary)]">{name}</h3><p className="mt-1 text-[8px] leading-4 text-[var(--text-secondary)]">{typeof item.positioning === "string" ? item.positioning : "专题未提供独立定位字段。"}</p><p className="mt-2 text-[8px] leading-4 text-[var(--warning)]">{typeof item.unsuitable === "string" ? item.unsuitable : "专题未提供独立限制字段；请核对官方资料。"}</p></section>; })}
+                  <section className="border-t border-[var(--border-default)] pt-3"><div className="text-[8px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">SHARED STATE</div><p className="mt-1.5 text-[8px] leading-4 text-[var(--text-secondary)]">视图与浏览器历史：{STUDIO_VIEWS.find((view) => view.id === activeView)?.label} · 决策配置保存在此浏览器 · 关联数据 {relatedData.loading ? "读取中" : "已读取"}</p><p className="mt-1 text-[8px] leading-4 text-[var(--text-muted)]">学习记录来自已有知识 / 项目接口；架构画布与自定义维度仅保存在本地浏览器。</p></section>
+                </div>
+              </aside>
+            </>}
+          </div>
+        </div>
       </div>
+
+      <footer className="flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-[8px] text-[var(--text-muted)] sm:px-4"><div className="flex items-center gap-2"><span className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" />AI NEXUS · TECHNOLOGY DECISION STUDIO</div><div>{STUDIO_VIEWS.find((view) => view.id === activeView)?.label} · {comparison.itemsJson.length} 个候选 · {comparison.dimensionsJson.length} 个维度</div><div>{relatedData.loading ? "关联数据读取中" : "本地工作区就绪"} · 未调用候选厂商服务</div></footer>
     </div>
   );
 }
@@ -416,36 +516,10 @@ function SolutionOverviewCard({ item, index, comparison }: { item: ComparisonRec
   return (
     <article className="min-w-0 overflow-hidden rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-sm">
       <div className="h-0.5" style={{ backgroundColor: identity.color }} />
-      <div className="p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-start gap-2.5">
-            <TechnologyIdentityMark identity={identity} />
-            <div className="min-w-0"><div className="text-[8px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">{identity.brand} · 本地品牌字标</div><h3 className="mt-0.5 break-words text-sm font-semibold leading-5 text-[var(--text-primary)]">{name}</h3></div>
-          </div>
-          {typeof item.badge === "string" && item.badge && <span className="max-w-[45%] shrink-0 rounded border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-2 py-1 text-[9px] leading-4 text-[var(--accent-text)]">{item.badge}</span>}
-        </div>
-
-        <ArchitectureThumbnail comparison={comparison} itemName={name} identity={identity} />
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <CardFact label="技术定位" text={positioning} />
-          <CardFact label="优势 / 能力" text={advantage} />
-          <CardFact label="适用场景" text={scenarios} />
-          <CardFact label="限制 / 风险" text={limitation} warning />
-        </div>
-
-        {comparison.dimensionsJson.length > 0 ? (
-          <details className="group mt-3 rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-2 text-[9px] font-semibold text-[var(--text-secondary)]"><span>查看全部专题维度</span><span className="font-mono text-[8px] text-[var(--text-muted)]">{comparison.dimensionsJson.length} fields</span></summary>
-            <dl className="divide-y divide-[var(--border-default)] border-t border-[var(--border-default)]">
-              {comparison.dimensionsJson.map((dimension) => (
-                <div key={`${dimension.key}-${name}`} className="grid gap-x-3 gap-y-1 py-2.5 sm:grid-cols-[minmax(90px,0.28fr)_minmax(0,1fr)]">
-                  <dt className="text-[8px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">{dimension.label}</dt>
-                  <dd className="break-words text-[10px] leading-5 text-[var(--text-secondary)]">{getComparisonDimensionValue(item, dimension) || <span className="text-[var(--text-muted)]">该字段未提供</span>}</dd>
-                </div>
-              ))}
-            </dl>
-          </details>
-        ) : <p className="mt-4 text-xs text-[var(--text-muted)]">该方案暂无可展示的矩阵维度。</p>}
+      <div className="p-3.5">
+        <div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-2.5"><TechnologyIdentityMark identity={identity} /><div className="min-w-0"><div className="text-[8px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">方案 {String(index + 1).padStart(2, "0")} · {identity.brand}</div><h3 className="mt-0.5 break-words text-sm font-semibold leading-5 text-[var(--text-primary)]">{name}</h3></div></div>{typeof item.badge === "string" && item.badge && <span className="max-w-[45%] shrink-0 rounded border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-2 py-1 text-[8px] leading-4 text-[var(--accent-text)]">{item.badge}</span>}</div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2"><CardFact label="技术定位" text={positioning} /><CardFact label="优势 / 能力记录" text={advantage} /><CardFact label="适用场景" text={scenarios} /><CardFact label="限制 / 风险" text={limitation} warning /></div>
+        <p className="mt-2 text-[7px] leading-4 text-[var(--text-muted)]">以上沿用专题记录；性能描述不等同于统一条件下的基准测试。</p>
       </div>
     </article>
   );
@@ -481,25 +555,6 @@ function TechnologyIdentityMark({ identity }: { identity: TechnologyIdentity }) 
   return <span aria-label={`${identity.brand} local identity mark`} className={`flex h-10 w-10 shrink-0 items-center justify-center border font-mono text-[11px] font-bold text-white shadow-sm ${identity.shape === "circle" ? "rounded-full" : identity.shape === "diamond" ? "rounded-md rotate-45" : "rounded-lg"}`} style={{ backgroundColor: identity.color, borderColor: `${identity.color}88` }}><span className={identity.shape === "diamond" ? "-rotate-45" : ""}>{identity.monogram}</span></span>;
 }
 
-function ArchitectureThumbnail({ comparison, itemName, identity }: { comparison: ComparisonRecord; itemName: string; identity: TechnologyIdentity }) {
-  const kind = comparison.slug === "langchain-vs-langgraph-vs-dify" ? itemName.toLocaleLowerCase().includes("langgraph") ? "graph" : itemName.toLocaleLowerCase().includes("dify") ? "canvas" : "chain" : "generic";
-  return <div className="mt-3 rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2.5">
-    <div className="mb-2 flex items-center justify-between gap-2"><span className="text-[8px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">Architecture thumbnail</span><span className="text-[8px] text-[var(--text-muted)]">{kind === "chain" ? "组件组合" : kind === "graph" ? "有状态图" : kind === "canvas" ? "可视化编排" : "结构摘要"}</span></div>
-    {kind === "chain" ? <div className="flex items-center justify-center gap-1.5"><MiniNode label="Prompt" /><MiniConnector color={identity.color} /><MiniNode label="Model" /><MiniConnector color={identity.color} /><MiniNode label="Parser" /></div>
-      : kind === "graph" ? <svg viewBox="0 0 320 80" role="img" aria-label="LangGraph 有状态分支和循环图示" className="h-[76px] w-full"><defs><marker id="graph-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill={identity.color}/></marker></defs><path d="M43 39 H108 M143 39 H185 M218 39 H268 M208 49 C206 74 115 74 125 51" fill="none" stroke={identity.color} strokeWidth="2" markerEnd="url(#graph-arrow)"/><rect x="9" y="23" width="50" height="30" rx="7" fill="var(--bg-surface)" stroke="var(--border-strong)"/><rect x="101" y="23" width="58" height="30" rx="7" fill="var(--accent-soft)" stroke={identity.color}/><rect x="181" y="23" width="57" height="30" rx="7" fill="var(--bg-surface)" stroke="var(--border-strong)"/><rect x="265" y="23" width="47" height="30" rx="7" fill="var(--bg-surface)" stroke="var(--border-strong)"/><text x="34" y="42" textAnchor="middle" fill="var(--text-secondary)" fontSize="8">Input</text><text x="130" y="37" textAnchor="middle" fill="var(--text-primary)" fontSize="8">State</text><text x="130" y="47" textAnchor="middle" fill="var(--text-secondary)" fontSize="7">Router</text><text x="209" y="42" textAnchor="middle" fill="var(--text-secondary)" fontSize="8">Node</text><text x="288" y="42" textAnchor="middle" fill="var(--text-secondary)" fontSize="8">Output</text><text x="162" y="76" textAnchor="middle" fill="var(--text-muted)" fontSize="7">conditional edge + bounded loop</text></svg>
-      : kind === "canvas" ? <div className="mx-auto max-w-[230px] rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] p-2"><div className="grid grid-cols-[1fr_12px_1fr] items-center gap-1.5"><MiniNode label="Start" /><MiniConnector color={identity.color} /><MiniNode label="Knowledge" /><span/><span className="mx-auto h-2 w-px" style={{ backgroundColor: identity.color }}/><span/><MiniNode label="LLM" /><MiniConnector color={identity.color} /><MiniNode label="Answer" /></div></div>
-      : <div className="flex items-center justify-center gap-1.5"><MiniNode label="Input" /><MiniConnector color={identity.color} /><MiniNode label="{itemName.length > 13 ? `${itemName.slice(0, 12)}…` : itemName}" accent={identity.color} /><MiniConnector color={identity.color} /><MiniNode label="Output" /></div>}
-  </div>;
-}
-
-function MiniNode({ label, accent }: { label: string; accent?: string }) {
-  return <span className="max-w-[90px] truncate rounded border px-2 py-1.5 text-[8px] text-[var(--text-secondary)]" style={{ borderColor: accent ? `${accent}88` : "var(--border-default)", backgroundColor: accent ? `color-mix(in srgb, ${accent} 12%, var(--bg-surface))` : "var(--bg-surface)" }}>{label}</span>;
-}
-
-function MiniConnector({ color }: { color: string }) {
-  return <span className="h-px w-4 shrink-0" style={{ backgroundColor: color }} aria-hidden="true" />;
-}
-
 function CardFact({ label, text, warning = false }: { label: string; text: string; warning?: boolean }) {
   return <div className={`min-w-0 rounded border px-2.5 py-2 ${warning ? "border-[var(--warning)]/20 bg-[var(--warning-soft)]" : "border-[var(--border-default)] bg-[var(--bg-canvas)]"}`}><div className={`text-[8px] font-semibold uppercase tracking-wide ${warning ? "text-[var(--warning)]" : "text-[var(--text-muted)]"}`}>{label}</div><p className="mt-1 text-[9px] leading-4 text-[var(--text-secondary)]">{text}</p></div>;
 }
@@ -518,17 +573,6 @@ function InlineLoading({ label }: { label: string }) {
 
 function EmptyRelated({ label }: { label: string }) {
   return <div className="mt-3 rounded-md border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-5 text-[11px] leading-6 text-[var(--text-muted)]">{label}</div>;
-}
-
-function TopicPager({ direction, comparison }: { direction: "previous" | "next"; comparison: ComparisonRecord }) {
-  const previous = direction === "previous";
-  return (
-    <Link href={`/compare/${encodeURIComponent(comparison.slug)}`} className={`group flex min-w-0 items-center gap-3 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 transition-colors hover:border-[var(--accent)] ${previous ? "justify-start" : "justify-end text-right"}`}>
-      {previous && <ArrowLeft className="h-4 w-4 shrink-0 text-[var(--text-muted)] group-hover:text-[var(--accent-text)]" />}
-      <div className="min-w-0"><div className="text-[9px] text-[var(--text-muted)]">{previous ? "上一个专题" : "下一个专题"}</div><div className="mt-1 truncate text-xs font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-text)]">{comparison.title}</div></div>
-      {!previous && <ArrowRight className="h-4 w-4 shrink-0 text-[var(--text-muted)] group-hover:text-[var(--accent-text)]" />}
-    </Link>
-  );
 }
 
 function chunkValues<T>(values: readonly T[], maxSize: number): T[][] {
