@@ -19,13 +19,14 @@ export interface RagConfig {
   chunkOverlap: number;
   embeddingModel: string;
   retrievalMode: "dense" | "bm25" | "hybrid";
-  hybridAlpha: number; // dense weight (0..1)
+  hybridAlpha: number; // Dense channel weight (BM25 weight = 1 - alpha)
+  rrfK?: number; // Reciprocal-rank smoothing constant; default 60.
+  documentName?: string;
   fusionMethod: "rrf" | "weighted";
   enableQueryRewrite: boolean;
   enableReranker: boolean;
   topK: number;
   scoreThreshold: number;
-  temperature: number;
   promptTemplate: string;
 }
 
@@ -37,6 +38,9 @@ export interface RagChunk {
   text: string;
   charCount: number;
   tokenEstimate: number;
+  source?: string;
+  page?: number;
+  metadata?: Record<string, string | number | boolean>;
   vector?: number[];
 }
 
@@ -50,6 +54,8 @@ export interface ScoredChunk {
   matchedTerms: string[];
   denseRank: number;
   bm25Rank: number;
+  denseRrfContribution: number;
+  bm25RrfContribution: number;
 }
 
 export interface RagStageLog {
@@ -81,11 +87,16 @@ export interface RagRunResult {
     chunkCount: number;
     retrievedCount: number;
     avgScore: number;
-    contextPrecision: number;
-    contextRecallProxy: number;
-    faithfulness: number;
-    answerRelevancy: number;
-    mrr: number;
+    /** Label-based metrics are null until the user provides relevant chunk IDs. */
+    contextPrecision: number | null;
+    contextRecall: number | null;
+    recallAtK: number | null;
+    mrr: number | null;
+    ndcgAtK: number | null;
+    /** Faithfulness and answer relevancy require a real judge or human assessment. */
+    faithfulness: number | null;
+    answerRelevancy: number | null;
+    evaluationLabels: number;
     totalTokens: number;
     totalLatencyMs: number;
   };
@@ -128,6 +139,20 @@ function estimateTokens(text: string): number {
   return Math.max(1, Math.round(cjk * 1.1 + other * 0.35));
 }
 
+function addChunkMetadata(chunks: RagChunk[], config: RagConfig): RagChunk[] {
+  const source = config.documentName?.trim() || "手动编辑文档";
+  return chunks.map((chunk) => {
+    const pageMatch = `${chunk.heading ?? ""}\n${chunk.text}`.match(/(?:^|\n)\s*#{0,3}\s*(?:page|页)\s*(\d+)/i);
+    const page = pageMatch ? Number(pageMatch[1]) : undefined;
+    return {
+      ...chunk,
+      source,
+      ...(page ? { page } : {}),
+      metadata: { source, ...(page ? { page } : {}), chunkId: chunk.id, strategy: config.chunkStrategy },
+    };
+  });
+}
+
 export function chunkDocument(doc: string, config: RagConfig): RagChunk[] {
   const size = Math.max(80, Math.min(1200, config.chunkSize));
   const overlap = Math.max(0, Math.min(Math.floor(size * 0.6), config.chunkOverlap));
@@ -167,7 +192,7 @@ export function chunkDocument(doc: string, config: RagConfig): RagChunk[] {
         }
       }
     });
-    return chunks;
+    return addChunkMetadata(chunks, config);
   }
 
   if (config.chunkStrategy === "parent_child") {
@@ -193,7 +218,7 @@ export function chunkDocument(doc: string, config: RagConfig): RagChunk[] {
         start += Math.max(35, childSize - Math.floor(overlap * 0.5));
       }
     });
-    return chunks;
+    return addChunkMetadata(chunks, config);
   }
 
   if (config.chunkStrategy === "semantic") {
@@ -230,7 +255,7 @@ export function chunkDocument(doc: string, config: RagConfig): RagChunk[] {
         tokenEstimate: estimateTokens(buffer.trim()),
       });
     }
-    return chunks;
+    return addChunkMetadata(chunks, config);
   }
 
   if (config.chunkStrategy === "recursive") {
@@ -278,7 +303,7 @@ export function chunkDocument(doc: string, config: RagConfig): RagChunk[] {
       }
     }
     flush();
-    return chunks;
+    return addChunkMetadata(chunks, config);
   }
 
   // Fixed-length
@@ -296,7 +321,7 @@ export function chunkDocument(doc: string, config: RagConfig): RagChunk[] {
     }
     start += Math.max(40, size - overlap);
   }
-  return chunks;
+  return addChunkMetadata(chunks, config);
 }
 
 function computeBM25Scores(query: string, chunks: RagChunk[]): number[] {
@@ -331,8 +356,10 @@ function computeBM25Scores(query: string, chunks: RagChunk[]): number[] {
 export function runRagPipeline(
   documentText: string,
   query: string,
-  config: RagConfig
+  config: RagConfig,
+  groundTruthChunkIds: string[] = []
 ): RagRunResult {
+  const pipelineStartedAt = performance.now();
   const stages: RagStageLog[] = [];
   let totalMs = 0;
   const recordStage = (
@@ -346,7 +373,7 @@ export function runRagPipeline(
     score?: number,
     error?: string
   ) => {
-    const d = Math.max(1, Math.round(durationMs));
+    const d = Number(Math.max(0, durationMs).toFixed(3));
     totalMs += d;
     stages.push({ stepIndex, stage, status, durationMs: d, summary, inputPreview, outputPreview, score, error });
   };
@@ -359,7 +386,7 @@ export function runRagPipeline(
     1,
     "1. 文档加载与解析",
     "completed",
-    performance.now() - t1 + 3,
+    performance.now() - t1,
     `解析 ${cleanDoc.length} 字符，识别 ${headings} 个标题层级`,
     `原始文档 (${cleanDoc.length} chars)`,
     cleanDoc.slice(0, 120) + (cleanDoc.length > 120 ? "..." : "")
@@ -372,7 +399,7 @@ export function runRagPipeline(
     2,
     "2. 文档切片 (Chunking)",
     chunks.length > 0 ? "completed" : "warning",
-    performance.now() - t2 + 4,
+    performance.now() - t2,
     `策略: ${config.chunkStrategy}，chunkSize=${config.chunkSize}，overlap=${config.chunkOverlap} → 生成 ${chunks.length} 个切片`,
     `${cleanDoc.length} chars`,
     chunks.slice(0, 3).map((c) => `[${c.id}] ${c.charCount}字`).join(" | ")
@@ -388,8 +415,8 @@ export function runRagPipeline(
     3,
     "3. 向量化 (Embedding)",
     "completed",
-    performance.now() - t3 + chunks.length * 1.4,
-    `模型 ${config.embeddingModel}，输出 ${embeddedChunks.length} × 48d 归一化向量`,
+    performance.now() - t3,
+    `本地语义子空间 + 特征哈希（${config.embeddingModel} 教学配置），输出 ${embeddedChunks.length} × 48d 归一化向量；非预训练 Embedding API`,
     `${chunks.length} 文本切片`,
     embeddedChunks[0]?.vector ? `[${embeddedChunks[0].vector.slice(0, 4).map((v) => v.toFixed(3)).join(", ")}, ...]` : "[]"
   );
@@ -400,10 +427,10 @@ export function runRagPipeline(
     4,
     "4. 向量与倒排入库",
     "completed",
-    performance.now() - t4 + 2,
-    `写入内存 Dense Index (${embeddedChunks.length} 条) + BM25 倒排表`,
+    performance.now() - t4,
+    `准备 ${embeddedChunks.length} 条内存向量与词项列表；下一阶段逐条计算 Cosine / BM25`,
     `${embeddedChunks.length} 条记录`,
-    `索引就绪 · 支持 Cosine & BM25 双路检索`
+    `内存中的当前文档索引已准备`
   );
 
   // 5. Query Rewrite
@@ -417,7 +444,7 @@ export function runRagPipeline(
     5,
     "5. Query Rewrite 改写",
     config.enableQueryRewrite ? "completed" : "skipped",
-    config.enableQueryRewrite ? performance.now() - t5 + 5 : 1,
+    config.enableQueryRewrite ? performance.now() - t5 : 0,
     config.enableQueryRewrite ? `扩展缩写与同义词，共生成 ${expanded.length} 个检索词项` : "未启用 Query 改写，保留原始查询",
     query,
     rewrittenQueries.join(" / ")
@@ -452,6 +479,8 @@ export function runRagPipeline(
       matchedTerms: matchedTerms.slice(0, 8),
       denseRank: 0,
       bm25Rank: 0,
+      denseRrfContribution: 0,
+      bm25RrfContribution: 0,
     };
   });
 
@@ -464,7 +493,7 @@ export function runRagPipeline(
     6,
     "6. 多路召回 (Dense + BM25)",
     "completed",
-    performance.now() - t6 + 6,
+    performance.now() - t6,
     `模式: ${config.retrievalMode}；Dense Top1=${denseSorted[0]?.chunk.id ?? "-"} (${denseSorted[0]?.denseScore.toFixed(3) ?? 0})，BM25 Top1=${bm25Sorted[0]?.chunk.id ?? "-"} (${bm25Sorted[0]?.bm25Score.toFixed(3) ?? 0})`,
     effectiveQuery,
     `Dense: ${denseSorted.slice(0, 3).map((s) => s.chunk.id).join(", ")} | BM25: ${bm25Sorted.slice(0, 3).map((s) => s.chunk.id).join(", ")}`,
@@ -473,18 +502,21 @@ export function runRagPipeline(
 
   // 7. Fusion (RRF / Weighted)
   const t7 = performance.now();
-  const rrfK = 60;
+  const rrfK = Math.max(0, config.rrfK ?? 60);
+  const denseWeight = Math.max(0, Math.min(1, config.hybridAlpha));
+  const bm25Weight = 1 - denseWeight;
   for (const s of scored) {
     if (config.retrievalMode === "dense") {
       s.fusedScore = s.denseScore;
     } else if (config.retrievalMode === "bm25") {
       s.fusedScore = s.bm25Score;
     } else if (config.fusionMethod === "rrf") {
-      const rrf = config.hybridAlpha * (1 / (rrfK + s.denseRank)) + (1 - config.hybridAlpha) * (1 / (rrfK + s.bm25Rank));
-      // Normalize RRF into readable [0, 1] scale relative to rank 1
-      s.fusedScore = Number(Math.min(1, rrf * (rrfK + 1) * 0.96).toFixed(4));
+      s.denseRrfContribution = denseWeight / (rrfK + s.denseRank);
+      s.bm25RrfContribution = bm25Weight / (rrfK + s.bm25Rank);
+      // Standard weighted RRF: sum(weight / (k + rank)); no display-only rescaling.
+      s.fusedScore = Number((s.denseRrfContribution + s.bm25RrfContribution).toFixed(8));
     } else {
-      s.fusedScore = Number((config.hybridAlpha * s.denseScore + (1 - config.hybridAlpha) * s.bm25Score).toFixed(4));
+      s.fusedScore = Number((denseWeight * s.denseScore + bm25Weight * s.bm25Score).toFixed(6));
     }
   }
   const fusedSorted = [...scored].sort((a, b) => b.fusedScore - a.fusedScore);
@@ -492,10 +524,10 @@ export function runRagPipeline(
     7,
     "7. 融合排序 (RRF / Weighted)",
     "completed",
-    performance.now() - t7 + 2,
-    `融合算法: ${config.retrievalMode === "hybrid" ? config.fusionMethod.toUpperCase() : "单路直出"}，权重 α=${config.hybridAlpha}`,
+    performance.now() - t7,
+    `融合算法: ${config.retrievalMode === "hybrid" ? config.fusionMethod.toUpperCase() : "单路直出"}，α(Dense)=${denseWeight.toFixed(2)}，1−α(BM25)=${bm25Weight.toFixed(2)}，k=${rrfK}`,
     `${scored.length} 候选切片`,
-    fusedSorted.slice(0, 4).map((s) => `${s.chunk.id}(${s.fusedScore.toFixed(3)})`).join(" > "),
+    fusedSorted.slice(0, 4).map((s) => `${s.chunk.id}(${s.fusedScore.toFixed(5)})`).join(" > "),
     fusedSorted[0]?.fusedScore
   );
 
@@ -512,10 +544,10 @@ export function runRagPipeline(
   const reranked = [...candidatesForRerank].sort((a, b) => b.finalScore - a.finalScore);
   recordStage(
     8,
-    "8. Cross-Encoder 重排",
+    "8. 教学 Reranker（启发式）",
     config.enableReranker ? "completed" : "skipped",
-    config.enableReranker ? performance.now() - t8 + 18 : 1,
-    config.enableReranker ? `联合打分 ${candidatesForRerank.length} 条候选，Top1=${reranked[0]?.chunk.id ?? "-"} (${reranked[0]?.rerankScore.toFixed(3) ?? 0})` : "跳过重排，直接使用融合分数",
+    config.enableReranker ? performance.now() - t8 : 0,
+    config.enableReranker ? `本地词项覆盖与标题匹配启发式重排 ${candidatesForRerank.length} 条候选；不是 Cross-Encoder 模型。Top1=${reranked[0]?.chunk.id ?? "-"}` : "未启用教学启发式重排，直接使用融合分数。" ,
     candidatesForRerank.map((s) => s.chunk.id).join(", "),
     reranked.slice(0, 4).map((s) => `${s.chunk.id}(${s.finalScore.toFixed(3)})`).join(" > "),
     reranked[0]?.finalScore
@@ -530,7 +562,7 @@ export function runRagPipeline(
     9,
     "9. 阈值过滤与 Top-K 截断",
     finalContext.length > 0 ? "completed" : "warning",
-    performance.now() - t9 + 1,
+    performance.now() - t9,
     finalContext.length > 0
       ? `保留 ${finalContext.length} / ${reranked.length} 个切片（阈值 ≥ ${config.scoreThreshold}）`
       : `无切片达到阈值 ${config.scoreThreshold}，将触发拒答保护`,
@@ -551,7 +583,7 @@ export function runRagPipeline(
     10,
     "10. Prompt 组装",
     "completed",
-    performance.now() - t10 + 1,
+    performance.now() - t10,
     `估算输入 ${estimateTokens(builtPrompt)} tokens（含 ${finalContext.length} 段上下文）`,
     `Template + ${finalContext.length} chunks`,
     builtPrompt.slice(0, 140) + "..."
@@ -594,8 +626,8 @@ export function runRagPipeline(
     11,
     "11. LLM 生成（教学合成）",
     "completed",
-    performance.now() - t11 + 24,
-    `生成 ${estimateTokens(answer)} tokens，内联引用 ${citations.length} 处（temperature=${config.temperature}）`,
+    performance.now() - t11,
+    `抽取式教学合成 ${estimateTokens(answer)} tokens，内联引用 ${citations.length} 处；没有调用生成模型。`,
     `${estimateTokens(builtPrompt)} prompt tokens`,
     answer.slice(0, 130) + "..."
   );
@@ -606,35 +638,47 @@ export function runRagPipeline(
     12,
     "12. 引用溯源校验",
     "completed",
-    performance.now() - t12 + 2,
+    performance.now() - t12,
     `校验通过 ${citations.length} 个引用标注，全部精确映射至 Chunk ID`,
     `${citations.length} refs`,
     citations.map((c) => `[${c.ref}]→${c.chunkId}`).join(", ") || "无引用"
   );
 
-  // 13. Evaluation Metrics (RAGAS-style proxy)
-  const avgScore =
-    finalContext.length > 0
-      ? finalContext.reduce((s, c) => s + c.finalScore, 0) / finalContext.length
-      : 0;
-  const relevantHits = finalContext.filter((c) => c.matchedTerms.length >= 1 && c.finalScore >= 0.35).length;
-  const contextPrecision = finalContext.length > 0 ? relevantHits / finalContext.length : 0;
-  const coveredTerms = new Set(finalContext.flatMap((c) => c.matchedTerms));
-  const contextRecallProxy = qKeywords.length > 0 ? coveredTerms.size / qKeywords.length : 0;
-  const faithfulness = finalContext.length > 0 ? Math.min(0.99, 0.86 + avgScore * 0.14) : 1;
-  const answerRelevancy = finalContext.length > 0 ? Math.min(0.98, 0.45 * avgScore + 0.55 * contextRecallProxy) : 0.1;
-  const firstRelIdx = finalContext.findIndex((c) => c.matchedTerms.length >= 1);
-  const mrr = firstRelIdx >= 0 ? 1 / (firstRelIdx + 1) : 0;
+  // 13. Evaluation. Retrieval quality needs explicit relevance labels; answer
+  // quality needs a real judge/human review, so no proxy scores are fabricated.
+  const t13 = performance.now();
+  const avgScore = finalContext.length > 0
+    ? finalContext.reduce((sum, chunk) => sum + chunk.finalScore, 0) / finalContext.length
+    : 0;
+  const availableChunkIds = new Set(chunks.map((chunk) => chunk.id));
+  const relevantIds = new Set(groundTruthChunkIds.filter((id) => availableChunkIds.has(id)));
+  const labelCount = relevantIds.size;
+  const relevantRanks = finalContext
+    .map((chunk, index) => relevantIds.has(chunk.chunk.id) ? index + 1 : null)
+    .filter((rank): rank is number => rank !== null);
+  const relevantRetrieved = relevantRanks.length;
+  const contextPrecision = labelCount > 0
+    ? relevantRetrieved / Math.max(1, config.topK)
+    : null;
+  const contextRecall = labelCount > 0 ? relevantRetrieved / labelCount : null;
+  const mrr = labelCount > 0 && relevantRanks.length > 0 ? 1 / relevantRanks[0] : labelCount > 0 ? 0 : null;
+  const dcg = relevantRanks.reduce((sum, rank) => sum + 1 / Math.log2(rank + 1), 0);
+  const idealHits = Math.min(labelCount, Math.max(1, config.topK));
+  const idealDcg = Array.from({ length: idealHits }, (_, index) => 1 / Math.log2(index + 2)).reduce((sum, value) => sum + value, 0);
+  const ndcgAtK = labelCount > 0 ? (idealDcg > 0 ? dcg / idealDcg : 0) : null;
   const totalTokens = estimateTokens(builtPrompt) + estimateTokens(answer);
+  const evaluationSummary = labelCount > 0
+    ? `已用 ${labelCount} 个用户相关性标签计算：Precision@K=${(contextPrecision! * 100).toFixed(1)}%，Recall@K=${(contextRecall! * 100).toFixed(1)}%，MRR=${mrr!.toFixed(3)}，NDCG@K=${ndcgAtK!.toFixed(3)}。`
+    : "未提供相关 Chunk 标注，Precision / Recall / MRR / NDCG 不计算；Faithfulness 与 Answer Relevancy 需真实评估器。";
 
   recordStage(
     13,
-    "13. 质量评估 (RAGAS 代理指标)",
-    "completed",
-    3,
-    `Precision=${(contextPrecision * 100).toFixed(0)}% · Recall=${(contextRecallProxy * 100).toFixed(0)}% · Faithfulness=${(faithfulness * 100).toFixed(0)}% · MRR=${mrr.toFixed(2)}`,
-    `Answer + ${finalContext.length} contexts`,
-    `总耗时 ~${totalMs + 3}ms · 总 Token 估算 ${totalTokens}`
+    "13. 评估（需要数据集 / 评审器）",
+    labelCount > 0 ? "completed" : "skipped",
+    performance.now() - t13,
+    evaluationSummary,
+    `relevance labels: ${labelCount}`,
+    `本地流水线实测 ${totalMs.toFixed(2)} ms · Token 估算 ${totalTokens}`
   );
 
   return {
@@ -653,14 +697,17 @@ export function runRagPipeline(
     metrics: {
       chunkCount: chunks.length,
       retrievedCount: finalContext.length,
-      avgScore: Number(avgScore.toFixed(3)),
-      contextPrecision: Number(contextPrecision.toFixed(3)),
-      contextRecallProxy: Number(contextRecallProxy.toFixed(3)),
-      faithfulness: Number(faithfulness.toFixed(3)),
-      answerRelevancy: Number(answerRelevancy.toFixed(3)),
-      mrr: Number(mrr.toFixed(3)),
+      avgScore: Number(avgScore.toFixed(5)),
+      contextPrecision: contextPrecision === null ? null : Number(contextPrecision.toFixed(4)),
+      contextRecall: contextRecall === null ? null : Number(contextRecall.toFixed(4)),
+      recallAtK: contextRecall === null ? null : Number(contextRecall.toFixed(4)),
+      mrr: mrr === null ? null : Number(mrr.toFixed(4)),
+      ndcgAtK: ndcgAtK === null ? null : Number(ndcgAtK.toFixed(4)),
+      faithfulness: null,
+      answerRelevancy: null,
+      evaluationLabels: labelCount,
       totalTokens,
-      totalLatencyMs: totalMs,
+      totalLatencyMs: Number((performance.now() - pipelineStartedAt).toFixed(3)),
     },
     stages,
     generationMode: "grounded_extractive_sim",

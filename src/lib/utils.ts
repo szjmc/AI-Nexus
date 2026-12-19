@@ -31,34 +31,54 @@ export const DIFFICULTY_META: Record<
   string,
   { label: string; color: string; bg: string }
 > = {
-  beginner: { label: "入门", color: "text-emerald-700 dark:text-emerald-400", bg: "bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/60" },
-  intermediate: { label: "进阶", color: "text-blue-700 dark:text-blue-400", bg: "bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800/60" },
-  advanced: { label: "高级", color: "text-amber-700 dark:text-amber-400", bg: "bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800/60" },
-  expert: { label: "专家", color: "text-rose-700 dark:text-rose-400", bg: "bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/60" },
+  beginner: { label: "入门", color: "text-[var(--status-beginner)]", bg: "bg-[var(--status-beginner-soft)] border-[color-mix(in_srgb,var(--status-beginner)_28%,transparent)]" },
+  intermediate: { label: "进阶", color: "text-[var(--status-intermediate)]", bg: "bg-[var(--status-intermediate-soft)] border-[color-mix(in_srgb,var(--status-intermediate)_28%,transparent)]" },
+  advanced: { label: "高级", color: "text-[var(--status-advanced)]", bg: "bg-[var(--status-advanced-soft)] border-[color-mix(in_srgb,var(--status-advanced)_28%,transparent)]" },
+  expert: { label: "专家", color: "text-[var(--status-expert)]", bg: "bg-[var(--status-expert-soft)] border-[color-mix(in_srgb,var(--status-expert)_28%,transparent)]" },
 };
 
 export const MASTERY_META: Record<
   string,
   { label: string; rank: number; color: string; dot: string; bg: string }
 > = {
-  unlearned: { label: "未学习", rank: 0, color: "text-slate-600 dark:text-slate-400", dot: "bg-slate-300 dark:bg-slate-600", bg: "bg-slate-100 dark:bg-slate-800" },
-  aware: { label: "已了解", rank: 1, color: "text-sky-700 dark:text-sky-400", dot: "bg-sky-400", bg: "bg-sky-50 dark:bg-sky-950/50" },
-  understood: { label: "理解原理", rank: 2, color: "text-blue-700 dark:text-blue-400", dot: "bg-blue-500", bg: "bg-blue-50 dark:bg-blue-950/50" },
-  implementable: { label: "能够实现", rank: 3, color: "text-indigo-700 dark:text-indigo-400", dot: "bg-indigo-500", bg: "bg-indigo-50 dark:bg-indigo-950/50" },
-  production: { label: "能够工程落地", rank: 4, color: "text-emerald-700 dark:text-emerald-400", dot: "bg-emerald-500", bg: "bg-emerald-50 dark:bg-emerald-950/50" },
-  teachable: { label: "能够独立讲解", rank: 5, color: "text-violet-700 dark:text-violet-400", dot: "bg-violet-500", bg: "bg-violet-50 dark:bg-violet-950/50" },
+  unlearned: { label: "未学习", rank: 0, color: "text-[var(--text-muted)]", dot: "bg-[var(--status-neutral)]", bg: "bg-[var(--surface-inset)]" },
+  aware: { label: "已了解", rank: 1, color: "text-[var(--mastery-aware)]", dot: "bg-[var(--mastery-aware)]", bg: "bg-[var(--mastery-aware-soft)]" },
+  understood: { label: "理解原理", rank: 2, color: "text-[var(--mastery-understood)]", dot: "bg-[var(--mastery-understood)]", bg: "bg-[var(--mastery-understood-soft)]" },
+  implementable: { label: "能够实现", rank: 3, color: "text-[var(--mastery-implementable)]", dot: "bg-[var(--mastery-implementable)]", bg: "bg-[var(--mastery-implementable-soft)]" },
+  production: { label: "能够工程落地", rank: 4, color: "text-[var(--mastery-production)]", dot: "bg-[var(--mastery-production)]", bg: "bg-[var(--mastery-production-soft)]" },
+  teachable: { label: "能够独立讲解", rank: 5, color: "text-[var(--mastery-teachable)]", dot: "bg-[var(--mastery-teachable)]", bg: "bg-[var(--mastery-teachable-soft)]" },
 };
 
+export const DOMAIN_COLOR_TOKENS: Record<string, string> = {
+  math: "var(--domain-math)",
+  ml: "var(--domain-ml)",
+  dl: "var(--domain-dl)",
+  llm: "var(--domain-llm)",
+  training: "var(--domain-training)",
+  prompt: "var(--domain-prompt)",
+  rag: "var(--domain-rag)",
+  agent: "var(--domain-agent)",
+  mcp: "var(--domain-mcp)",
+  nl2sql: "var(--domain-nl2sql)",
+  multimodal: "var(--domain-multimodal)",
+  inference: "var(--domain-inference)",
+  llmops: "var(--domain-llmops)",
+};
+
+export function getDomainColor(slug: string, fallback = "var(--accent)"): string {
+  return DOMAIN_COLOR_TOKENS[slug] ?? fallback;
+}
+
 export const RELATION_META: Record<string, { label: string; color: string; dashed?: boolean }> = {
-  prerequisite: { label: "前置依赖", color: "#2563eb" },
-  next: { label: "后续进阶", color: "#0284c7" },
-  component: { label: "技术组成", color: "#059669" },
-  evolution: { label: "技术演进", color: "#7c3aed" },
-  alternative: { label: "技术替代", color: "#dc2626", dashed: true },
-  comparison: { label: "技术对比", color: "#d97706", dashed: true },
-  framework: { label: "框架实现", color: "#0d9488" },
-  application: { label: "业务应用", color: "#4f46e5" },
-  dependency: { label: "工程依赖", color: "#64748b", dashed: true },
+  prerequisite: { label: "前置依赖", color: "var(--relation-prerequisite)" },
+  next: { label: "后续进阶", color: "var(--relation-next)" },
+  component: { label: "技术组成", color: "var(--relation-component)" },
+  evolution: { label: "技术演进", color: "var(--relation-evolution)" },
+  alternative: { label: "技术替代", color: "var(--relation-alternative)", dashed: true },
+  comparison: { label: "技术对比", color: "var(--relation-comparison)", dashed: true },
+  framework: { label: "框架实现", color: "var(--relation-framework)" },
+  application: { label: "业务应用", color: "var(--relation-application)" },
+  dependency: { label: "工程依赖", color: "var(--relation-dependency)", dashed: true },
 };
 
 export function safeUrl(url: string | null | undefined): string {

@@ -91,7 +91,7 @@ function PathsInner() {
               <div className="grid gap-2 sm:grid-cols-3 pt-2">
                 {current.outcomesJson.map((o, i) => (
                   <div key={i} className="flex items-start gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2.5 text-xs text-[var(--text-secondary)]">
-                    <Target className="h-3.5 w-3.5 shrink-0 mt-0.5 text-emerald-600" />
+                    <Target className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[var(--success)]" />
                     <span>{o}</span>
                   </div>
                 ))}
@@ -112,18 +112,18 @@ function PathsInner() {
                       return (
                         <div key={n.nodeId} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs hover:bg-[var(--bg-surface)]/70">
                           <Link href={`/knowledge/${n.slug}`} className="flex items-center gap-2.5 min-w-0 flex-1">
-                            {done ? <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" /> : <Circle className="h-4 w-4 text-[var(--border-strong)] shrink-0" />}
+                            {done ? <CheckCircle2 className="h-4 w-4 text-[var(--success)] shrink-0" /> : <Circle className="h-4 w-4 text-[var(--border-strong)] shrink-0" />}
                             <div className="min-w-0">
                               <span className="font-semibold text-[var(--text-primary)] hover:text-[var(--accent-text)]">{n.title}</span>
                               <span className="ml-2 text-[11px] text-[var(--text-muted)]">{n.domainName}</span>
                             </div>
                           </Link>
                           <div className="flex items-center gap-2 shrink-0 text-[11px]">
-                            {n.quizPassed && <span className="rounded bg-emerald-50 px-1.5 py-0 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">测验✓</span>}
-                            {n.labCompleted && <span className="rounded bg-blue-50 px-1.5 py-0 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">实验✓</span>}
+                            {n.quizPassed && <span className="nx-state-success rounded px-1.5 py-0">测验✓</span>}
+                            {n.labCompleted && <span className="nx-state-info rounded px-1.5 py-0">实验✓</span>}
                             {n.labRoute && (
                               <Link href={n.labRoute} className="inline-flex items-center gap-0.5 rounded border border-[var(--border-default)] px-1.5 py-0.5 hover:border-[var(--accent)]">
-                                <FlaskConical className="h-3 w-3 text-emerald-600" /> 实验
+                                <FlaskConical className="h-3 w-3 text-[var(--success)]" /> 实验
                               </Link>
                             )}
                             <span className={`rounded px-1.5 py-0.5 ${mm.bg} ${mm.color}`}>{mm.label}</span>

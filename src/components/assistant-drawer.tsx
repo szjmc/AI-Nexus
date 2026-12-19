@@ -57,6 +57,7 @@ export function AssistantDrawer() {
       const trimmed = text.trim();
       if (!trimmed || loading) return;
       const activeMode = overrideMode ?? mode;
+      if (overrideMode) setMode(overrideMode);
       setMessages((prev) => [...prev, { role: "user", content: trimmed }]);
       setInput("");
       setLoading(true);
@@ -94,12 +95,14 @@ export function AssistantDrawer() {
   );
 
   useEffect(() => {
-    if (assistantOpen && pendingPrompt) {
-      if (pendingPrompt.mode) setMode(pendingPrompt.mode);
-      sendMessage(pendingPrompt.text, pendingPrompt.mode);
+    if (!assistantOpen || !pendingPrompt || loading) return;
+    const prompt = pendingPrompt;
+    const timer = window.setTimeout(() => {
+      void sendMessage(prompt.text, prompt.mode);
       clearPendingPrompt();
-    }
-  }, [assistantOpen, pendingPrompt, clearPendingPrompt, sendMessage]);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [assistantOpen, pendingPrompt, clearPendingPrompt, loading, sendMessage]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -120,7 +123,7 @@ export function AssistantDrawer() {
       ];
 
   return (
-    <aside className="fixed right-0 top-16 z-[60] flex h-[calc(100vh-4rem)] w-full max-w-[440px] flex-col border-l border-[var(--border-strong)] bg-[var(--bg-canvas)] shadow-lg">
+    <aside id="assistant-drawer" aria-label="AI 智能学习助手" className="nx-drawer fixed right-0 top-16 z-[60] flex h-[calc(100vh-4rem)] w-full max-w-[440px] flex-col border-l border-[var(--border-strong)]">
       <div className="flex items-center justify-between border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3">
         <div className="flex items-center gap-2 min-w-0">
           <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-[var(--accent)] text-white shrink-0">
@@ -148,6 +151,7 @@ export function AssistantDrawer() {
           <button
             type="button"
             onClick={() => setAssistantOpen(false)}
+            aria-label="关闭 AI 助手"
             className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
@@ -164,6 +168,7 @@ export function AssistantDrawer() {
                 key={d.id}
                 type="button"
                 onClick={() => setDepth(d.id)}
+                aria-pressed={depth === d.id}
                 className={`flex-1 rounded px-1.5 py-1 text-[10.5px] font-medium transition-colors ${
                   depth === d.id
                     ? "bg-[var(--accent)] text-white"
@@ -183,6 +188,7 @@ export function AssistantDrawer() {
                 key={m.id}
                 type="button"
                 onClick={() => setMode(m.id)}
+                aria-pressed={mode === m.id}
                 className={`rounded px-2 py-0.5 text-[10.5px] transition-colors ${
                   mode === m.id
                     ? "bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium border border-[var(--accent)]/40"

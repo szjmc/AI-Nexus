@@ -65,7 +65,10 @@ export default function AdminCmsPage() {
     }
   }, [isAllowed, domainId]);
 
-  useEffect(() => { loadAll(); }, [loadAll]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void loadAll(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadAll]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,7 +138,7 @@ export default function AdminCmsPage() {
   if (!isAllowed) {
     return (
       <div className="mx-auto max-w-lg py-24 px-4 text-center space-y-4">
-        <Shield className="mx-auto h-10 w-10 text-amber-500" />
+        <Shield className="mx-auto h-10 w-10 text-[var(--warning)]" />
         <h1 className="text-xl font-bold">知识内容管理后台 (CMS)</h1>
         <p className="text-xs text-[var(--text-secondary)]">
           该页面受 RBAC 权限保护，仅限管理员（admin）或知识编辑（editor）访问。可点击下方使用预置管理员账号 <code className="font-mono">admin@ainexus.dev</code> 一键登录体验。
@@ -165,14 +168,14 @@ export default function AdminCmsPage() {
       </div>
 
       <div className="flex gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 text-xs w-fit">
-        <button type="button" onClick={() => setTab("nodes")} className={`rounded px-3 py-1.5 font-medium ${tab === "nodes" ? "bg-[var(--accent)] text-white" : ""}`}><FileText className="inline h-3.5 w-3.5 mr-1" />知识点管理</button>
-        <button type="button" onClick={() => setTab("create")} className={`rounded px-3 py-1.5 font-medium ${tab === "create" ? "bg-[var(--accent)] text-white" : ""}`}><Plus className="inline h-3.5 w-3.5 mr-1" />新增知识点</button>
-        <button type="button" onClick={() => setTab("audit")} className={`rounded px-3 py-1.5 font-medium ${tab === "audit" ? "bg-[var(--accent)] text-white" : ""}`}><History className="inline h-3.5 w-3.5 mr-1" />审计日志 ({logs.length})</button>
+        <button type="button" aria-pressed={tab === "nodes"} onClick={() => setTab("nodes")} className={`rounded px-3 py-1.5 font-medium ${tab === "nodes" ? "bg-[var(--accent)] text-white" : ""}`}><FileText className="inline h-3.5 w-3.5 mr-1" />知识点管理</button>
+        <button type="button" aria-pressed={tab === "create"} onClick={() => setTab("create")} className={`rounded px-3 py-1.5 font-medium ${tab === "create" ? "bg-[var(--accent)] text-white" : ""}`}><Plus className="inline h-3.5 w-3.5 mr-1" />新增知识点</button>
+        <button type="button" aria-pressed={tab === "audit"} onClick={() => setTab("audit")} className={`rounded px-3 py-1.5 font-medium ${tab === "audit" ? "bg-[var(--accent)] text-white" : ""}`}><History className="inline h-3.5 w-3.5 mr-1" />审计日志 ({logs.length})</button>
       </div>
 
       {tab === "nodes" && (
         <div className="space-y-3 text-xs">
-          <input value={filterQ} onChange={(e) => setFilterQ(e.target.value)} placeholder="搜索标题 / slug / 领域..." className="w-full max-w-sm rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-1.5" />
+          <input aria-label="搜索知识点标题、slug 或领域" value={filterQ} onChange={(e) => setFilterQ(e.target.value)} placeholder="搜索标题 / slug / 领域..." className="w-full max-w-sm rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-1.5" />
           <div className="overflow-x-auto rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)]">
             <table className="w-full text-left">
               <thead className="border-b border-[var(--border-default)] bg-[var(--bg-surface)] text-[11px] text-[var(--text-muted)]">
@@ -183,11 +186,11 @@ export default function AdminCmsPage() {
                   <tr key={n.slug} className="hover:bg-[var(--bg-surface)]/50">
                     <td className="p-2.5 font-medium">
                       <Link href={`/knowledge/${n.slug}`} className="hover:text-[var(--accent-text)]">{n.title}</Link>
-                      {n.isOutdated && <span className="ml-1.5 inline-flex items-center gap-0.5 rounded bg-amber-100 px-1 text-[10px] text-amber-800"><AlertTriangle className="h-2.5 w-2.5" /> 待复核</span>}
+                      {n.isOutdated && <span className="nx-state-warning ml-1.5 inline-flex items-center gap-0.5 rounded px-1 text-[10px]"><AlertTriangle className="h-2.5 w-2.5" /> 待复核</span>}
                     </td>
                     <td className="p-2.5 text-[var(--text-muted)]">{n.domainName}</td>
                     <td className="p-2.5">
-                      <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] ${n.status === "published" ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"}`}>
+                      <span className={`inline-flex items-center gap-1 rounded border border-transparent px-1.5 py-0.5 text-[10.5px] ${n.status === "published" ? "nx-state-success" : "bg-[var(--surface-inset)] text-[var(--text-muted)]"}`}>
                         {n.status === "published" && <CheckCircle2 className="h-3 w-3" />} {n.status}
                       </span>
                     </td>
@@ -264,8 +267,8 @@ export default function AdminCmsPage() {
 
       {/* Edit & Version Rollback Modal */}
       {editing && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/60 p-4" onClick={() => setEditing(null)}>
-          <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-5 shadow-md space-y-3 text-xs" onClick={(e) => e.stopPropagation()}>
+        <div className="nx-backdrop fixed inset-0 z-[80] flex items-center justify-center p-4" onClick={() => setEditing(null)}>
+          <div role="dialog" aria-modal="true" aria-label={`编辑知识点 ${editing.slug}`} className="nx-overlay w-full max-w-2xl max-h-[85vh] overflow-y-auto p-5 shadow-md space-y-3 text-xs" onClick={(e) => e.stopPropagation()}>
             <h2 className="text-base font-bold">编辑知识点：{editing.slug}</h2>
             <input value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} className="w-full rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-semibold" />
             <div className="grid grid-cols-3 gap-2">

@@ -1,35 +1,69 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { Save, Info, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Save, Info, CheckCircle2, AlertTriangle, Download, RotateCcw } from "lucide-react";
 import { runInferenceLab, GPU_SPECS, type InferenceConfig, type QuantPrecision } from "@/lib/engines/inference-engine";
 import { FINETUNE_MODELS } from "@/lib/engines/finetune-engine";
 import { CodeBlock } from "@/components/code-block";
 import { useApp } from "@/components/providers";
+import { useExperimentRunRestore, type ExperimentRunRecord } from "@/lib/use-experiment-run-restore";
+
+const DEFAULT_INFERENCE_CONFIG: InferenceConfig = {
+  modelId: "llama-3.1-8b",
+  gpuId: "a100-80",
+  gpuCount: 1,
+  precision: "bf16",
+  kvPrecision: "bf16",
+  promptLen: 4096,
+  outputLen: 512,
+  batchSize: 8,
+  blockSize: 16,
+};
 
 export default function InferenceLabPage() {
   const { setAssistantContext, toast } = useApp();
-  const [cfg, setCfg] = useState<InferenceConfig>({
-    modelId: "llama-3.1-8b",
-    gpuId: "a100-80",
-    gpuCount: 1,
-    precision: "bf16",
-    kvPrecision: "bf16",
-    promptLen: 4096,
-    outputLen: 512,
-    batchSize: 8,
-    blockSize: 16,
-  });
+  const [cfg, setCfg] = useState<InferenceConfig>(DEFAULT_INFERENCE_CONFIG);
+  const [learningNote, setLearningNote] = useState("");
   const [deployTab, setDeployTab] = useState<"vllm" | "sglang" | "dockerCompose" | "ollama">("vllm");
 
   const res = useMemo(() => runInferenceLab(cfg), [cfg]);
+
+  const applySavedRun = useCallback((run: ExperimentRunRecord) => {
+    const saved = run.configJson;
+    setLearningNote(typeof run.inputJson.learningNote === "string" ? run.inputJson.learningNote.slice(0, 500) : "");
+    const model = FINETUNE_MODELS.find((candidate) => candidate.id === saved.modelId) ?? FINETUNE_MODELS[0];
+    const numeric = (key: string, fallback: number, min: number, max: number) => {
+      const value = saved[key];
+      return typeof value === "number" && Number.isFinite(value) ? Math.max(min, Math.min(max, Math.floor(value))) : fallback;
+    };
+    setCfg((previous) => ({
+      ...previous,
+      modelId: model.id,
+      gpuId: typeof saved.gpuId === "string" && GPU_SPECS.some((gpu) => gpu.id === saved.gpuId) ? saved.gpuId : previous.gpuId,
+      gpuCount: numeric("gpuCount", previous.gpuCount, 1, 8),
+      precision: ["bf16", "fp8", "int8", "int4"].includes(String(saved.precision)) ? saved.precision as QuantPrecision : previous.precision,
+      kvPrecision: ["bf16", "fp8"].includes(String(saved.kvPrecision)) ? saved.kvPrecision as InferenceConfig["kvPrecision"] : previous.kvPrecision,
+      promptLen: numeric("promptLen", previous.promptLen, 1, 131072),
+      outputLen: numeric("outputLen", previous.outputLen, 1, 32768),
+      batchSize: numeric("batchSize", previous.batchSize, 1, 512),
+      blockSize: numeric("blockSize", previous.blockSize, 8, 256),
+      numLayers: numeric("numLayers", model.layers, 1, 160),
+      numHeads: numeric("numHeads", model.numHeads, 1, 128),
+      numKvHeads: numeric("numKvHeads", model.numKvHeads, 1, 128),
+      headDim: numeric("headDim", model.headDim, 16, 512),
+    }));
+  }, [setCfg]);
+  useExperimentRunRestore("inference", applySavedRun);
 
   useEffect(() => {
     setAssistantContext({ type: "lab", slug: "inference", title: "模型推理与部署实验室", snippet: `${res.model.name} on ${cfg.gpuCount}x${res.gpu.name}, total=${res.totalVramGB}GB, KV=${res.kvCacheGB}GB` });
   }, [res, cfg, setAssistantContext]);
 
   const saveRun = async () => {
+    const startedAt = performance.now();
+    runInferenceLab(cfg);
+    const calculationDurationMs = Math.round(performance.now() - startedAt);
     const r = await fetch("/api/experiments/runs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -37,21 +71,39 @@ export default function InferenceLabPage() {
         experimentSlug: "inference",
         title: `推理 · ${res.model.name} (${cfg.precision.toUpperCase()}) × ${cfg.gpuCount} GPU`,
         mode: "real_math",
+        inputJson: { learningNote },
         configJson: cfg as unknown as Record<string, unknown>,
-        metricsJson: { totalVramGB: res.totalVramGB, kvCacheGB: res.kvCacheGB, ...res.latency },
-        durationMs: 2,
+        outputJson: { architecture: res.architecture, weightsGB: res.weightsGB, kvCacheGB: res.kvCacheGB, kvPerTokenKB: res.kvPerTokenKB, activationGB: res.activationGB, totalVramGB: res.totalVramGB, availableVramGB: res.availableVramGB, fitsInGpu: res.fitsInGpu, quantComparison: res.quantComparison, attentionComparison: res.attentionComparison, latency: res.latency, batchTimeline: res.batchTimeline, pagedBlocks: res.pagedBlocks, deployConfigs: res.deployConfigs },
+        metricsJson: { totalVramGB: res.totalVramGB, kvCacheGB: res.kvCacheGB, architecture: res.architecture, ...res.latency },
+        durationMs: calculationDurationMs,
         relatedNodeSlug: "kv-cache",
       }),
     });
     toast(r.ok ? "推理部署方案已保存" : "保存失败", r.ok ? "success" : "error");
   };
 
+  const restoreDefaults = () => {
+    setCfg(DEFAULT_INFERENCE_CONFIG);
+    setLearningNote("");
+  };
+
+  const exportRun = () => {
+    const payload = { experiment: "inference", exportedAt: new Date().toISOString(), input: { learningNote }, config: cfg, result: res };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `ai-nexus-inference-${Date.now()}.json`;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast("推理部署方案 JSON 已导出", "success");
+  };
+
   const ownerColor = (owner: string | null, shared?: boolean) => {
     if (!owner) return "bg-[var(--bg-surface)] border-dashed border-[var(--border-strong)] text-[var(--text-muted)]";
-    if (shared) return "bg-violet-100 border-violet-400 text-violet-900 dark:bg-violet-950/60 dark:text-violet-200";
-    if (owner === "Req-A") return "bg-blue-100 border-blue-400 text-blue-900 dark:bg-blue-950/60 dark:text-blue-200";
-    if (owner === "Req-B") return "bg-emerald-100 border-emerald-400 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200";
-    return "bg-amber-100 border-amber-400 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200";
+    if (shared) return "bg-[var(--mastery-teachable-soft)] border-[color-mix(in_srgb,var(--mastery-teachable)_35%,transparent)] text-[var(--mastery-teachable)]";
+    if (owner === "Req-A") return "bg-[var(--status-intermediate-soft)] border-[color-mix(in_srgb,var(--status-intermediate)_35%,transparent)] text-[var(--status-intermediate)]";
+    if (owner === "Req-B") return "bg-[var(--status-beginner-soft)] border-[color-mix(in_srgb,var(--status-beginner)_35%,transparent)] text-[var(--status-beginner)]";
+    return "bg-[var(--status-advanced-soft)] border-[color-mix(in_srgb,var(--status-advanced)_35%,transparent)] text-[var(--status-advanced)]";
   };
 
   return (
@@ -63,41 +115,57 @@ export default function InferenceLabPage() {
           </div>
           <div className="text-[10.5px] font-semibold tracking-widest text-[var(--text-muted)] mb-1.5 font-mono uppercase">PRINCIPLE LABORATORY · INFERENCE</div>
           <h1 className="text-xl font-bold text-[var(--text-primary)]">4.6 模型推理与部署实验室</h1>
-          <p className="mt-1 flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+          <p className="nx-text-warning mt-1 flex items-center gap-1.5 text-xs">
             <Info className="h-3.5 w-3.5 shrink-0" /> {res.note}
           </p>
+          <input aria-label="推理部署学习备注" value={learningNote} onChange={(event) => setLearningNote(event.target.value)} maxLength={500} placeholder="学习备注（随实验记录保存）" className="mt-2 w-full max-w-xl rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[10px]" />
         </div>
-        <button type="button" onClick={saveRun} className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white">
-          <Save className="h-3.5 w-3.5" /> 保存方案
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={restoreDefaults} className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium"><RotateCcw className="h-3.5 w-3.5" />恢复默认</button>
+          <button type="button" onClick={exportRun} className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium"><Download className="h-3.5 w-3.5" />导出 JSON</button>
+          <button type="button" onClick={saveRun} className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white"><Save className="h-3.5 w-3.5" />保存方案</button>
+        </div>
       </div>
 
       <div className="grid gap-5 lg:grid-cols-12">
         <aside className="lg:col-span-4 space-y-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 text-xs h-fit">
           <div>
-            <label className="mb-1 block font-semibold">部署模型</label>
-            <select value={cfg.modelId} onChange={(e) => setCfg({ ...cfg, modelId: e.target.value })} className="w-full rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs">
+            <label htmlFor="inference-model" className="mb-1 block font-semibold">部署模型</label>
+            <select id="inference-model" value={cfg.modelId} onChange={(e) => {
+              const model = FINETUNE_MODELS.find((candidate) => candidate.id === e.target.value) ?? FINETUNE_MODELS[0];
+              setCfg({ ...cfg, modelId: e.target.value, numLayers: model.layers, numHeads: model.numHeads, numKvHeads: model.numKvHeads, headDim: model.headDim });
+            }} className="w-full rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs">
               {FINETUNE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.layers}L / {m.numKvHeads} KV头)</option>)}
             </select>
           </div>
+          <div className="rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3">
+            <div className="mb-2 flex items-center justify-between gap-2"><span className="font-semibold">KV Cache 架构参数</span><span className="font-mono text-[9px] text-[var(--text-muted)]">当前公式使用下列参数</span></div>
+            <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
+              <div><div className="mb-1 flex justify-between"><label htmlFor="inference-layer-count">Layers</label><span className="font-mono">{res.architecture.numLayers}</span></div><input id="inference-layer-count" type="range" min={1} max={160} step={1} value={res.architecture.numLayers} onChange={(e) => setCfg({ ...cfg, numLayers: Number(e.target.value) })} className="w-full accent-[var(--accent)]" /></div>
+              <div><div className="mb-1 flex justify-between"><label htmlFor="inference-head-count">Query Heads</label><span className="font-mono">{res.architecture.numHeads}</span></div><input id="inference-head-count" type="range" min={1} max={128} step={1} value={res.architecture.numHeads} onChange={(e) => { const numHeads = Number(e.target.value); setCfg({ ...cfg, numHeads, numKvHeads: Math.min(res.architecture.numKvHeads, numHeads) }); }} className="w-full accent-[var(--accent)]" /></div>
+              <div><div className="mb-1 flex justify-between"><label htmlFor="inference-kv-head-count">KV Heads</label><span className="font-mono">{res.architecture.numKvHeads}</span></div><input id="inference-kv-head-count" type="range" min={1} max={res.architecture.numHeads} step={1} value={res.architecture.numKvHeads} onChange={(e) => setCfg({ ...cfg, numKvHeads: Number(e.target.value) })} className="w-full accent-[var(--accent)]" /></div>
+              <div><div className="mb-1 flex justify-between"><label htmlFor="inference-head-dimension">Head Dimension</label><span className="font-mono">{res.architecture.headDim}</span></div><input id="inference-head-dimension" type="range" min={16} max={512} step={16} value={res.architecture.headDim} onChange={(e) => setCfg({ ...cfg, headDim: Number(e.target.value) })} className="w-full accent-[var(--accent)]" /></div>
+            </div>
+            <p className="mt-2 text-[9px] leading-relaxed text-[var(--text-muted)]">可覆盖模型规格进行公式敏感性分析；这不会更改基座模型权重或启动真实 GPU 部署。</p>
+          </div>
           <div className="grid grid-cols-3 gap-2">
             <div className="col-span-2">
-              <label className="mb-1 block font-semibold">GPU 型号</label>
-              <select value={cfg.gpuId} onChange={(e) => setCfg({ ...cfg, gpuId: e.target.value })} className="w-full rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs">
+              <label htmlFor="inference-gpu-model" className="mb-1 block font-semibold">GPU 型号</label>
+              <select id="inference-gpu-model" value={cfg.gpuId} onChange={(e) => setCfg({ ...cfg, gpuId: e.target.value })} className="w-full rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs">
                 {GPU_SPECS.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-semibold">卡数 (TP)</label>
-              <select value={cfg.gpuCount} onChange={(e) => setCfg({ ...cfg, gpuCount: Number(e.target.value) })} className="w-full rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 font-mono text-xs">
+              <label htmlFor="inference-gpu-count" className="mb-1 block font-semibold">卡数 (TP)</label>
+              <select id="inference-gpu-count" value={cfg.gpuCount} onChange={(e) => setCfg({ ...cfg, gpuCount: Number(e.target.value) })} className="w-full rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 font-mono text-xs">
                 {[1, 2, 4, 8].map((n) => <option key={n} value={n}>{n}× GPU</option>)}
               </select>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block">权重精度</label>
-              <select value={cfg.precision} onChange={(e) => setCfg({ ...cfg, precision: e.target.value as QuantPrecision })} className="w-full rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 font-mono text-xs">
+              <label htmlFor="inference-weight-precision" className="mb-1 block">权重精度</label>
+              <select id="inference-weight-precision" value={cfg.precision} onChange={(e) => setCfg({ ...cfg, precision: e.target.value as QuantPrecision })} className="w-full rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 font-mono text-xs">
                 <option value="bf16">BF16 / FP16</option>
                 <option value="fp8">FP8 (H100/Ada)</option>
                 <option value="int8">INT8 (W8A8)</option>
@@ -105,8 +173,8 @@ export default function InferenceLabPage() {
               </select>
             </div>
             <div>
-              <label className="mb-1 block">KV Cache 精度</label>
-              <select value={cfg.kvPrecision} onChange={(e) => setCfg({ ...cfg, kvPrecision: e.target.value as "bf16" | "fp8" })} className="w-full rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 font-mono text-xs">
+              <label htmlFor="inference-kv-precision" className="mb-1 block">KV Cache 精度</label>
+              <select id="inference-kv-precision" value={cfg.kvPrecision} onChange={(e) => setCfg({ ...cfg, kvPrecision: e.target.value as "bf16" | "fp8" })} className="w-full rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 font-mono text-xs">
                 <option value="bf16">BF16 (2B)</option>
                 <option value="fp8">FP8 (1B · 省50%)</option>
               </select>
@@ -114,37 +182,37 @@ export default function InferenceLabPage() {
           </div>
 
           <div>
-            <div className="flex justify-between mb-1"><span>Prompt 长度 (Prefill)</span><span className="font-mono font-semibold">{cfg.promptLen} tok</span></div>
-            <input type="range" min={256} max={32768} step={256} value={cfg.promptLen} onChange={(e) => setCfg({ ...cfg, promptLen: Number(e.target.value) })} className="w-full accent-[var(--accent)]" />
+            <div className="flex justify-between mb-1"><label htmlFor="inference-prompt-length">Prompt 长度 (Prefill)</label><span className="font-mono font-semibold">{cfg.promptLen} tok</span></div>
+            <input id="inference-prompt-length" type="range" min={256} max={32768} step={256} value={cfg.promptLen} onChange={(e) => setCfg({ ...cfg, promptLen: Number(e.target.value) })} className="w-full accent-[var(--accent)]" />
           </div>
           <div>
-            <div className="flex justify-between mb-1"><span>生成长度 (Decode)</span><span className="font-mono font-semibold">{cfg.outputLen} tok</span></div>
-            <input type="range" min={64} max={4096} step={64} value={cfg.outputLen} onChange={(e) => setCfg({ ...cfg, outputLen: Number(e.target.value) })} className="w-full accent-[var(--accent)]" />
+            <div className="flex justify-between mb-1"><label htmlFor="inference-output-length">生成长度 (Decode)</label><span className="font-mono font-semibold">{cfg.outputLen} tok</span></div>
+            <input id="inference-output-length" type="range" min={64} max={4096} step={64} value={cfg.outputLen} onChange={(e) => setCfg({ ...cfg, outputLen: Number(e.target.value) })} className="w-full accent-[var(--accent)]" />
           </div>
           <div>
-            <div className="flex justify-between mb-1"><span>并发请求数 (Batch Size)</span><span className="font-mono font-semibold text-[var(--accent-text)]">{cfg.batchSize}</span></div>
-            <input type="range" min={1} max={128} step={1} value={cfg.batchSize} onChange={(e) => setCfg({ ...cfg, batchSize: Number(e.target.value) })} className="w-full accent-[var(--accent)]" />
+            <div className="flex justify-between mb-1"><label htmlFor="inference-batch-size">并发请求数 (Batch Size)</label><span className="font-mono font-semibold text-[var(--accent-text)]">{cfg.batchSize}</span></div>
+            <input id="inference-batch-size" type="range" min={1} max={128} step={1} value={cfg.batchSize} onChange={(e) => setCfg({ ...cfg, batchSize: Number(e.target.value) })} className="w-full accent-[var(--accent)]" />
           </div>
           <div>
-            <div className="flex justify-between mb-1"><span>PagedAttention Block Size</span><span className="font-mono">{cfg.blockSize} tok</span></div>
-            <input type="range" min={8} max={32} step={8} value={cfg.blockSize} onChange={(e) => setCfg({ ...cfg, blockSize: Number(e.target.value) })} className="w-full accent-[var(--accent)]" />
+            <div className="flex justify-between mb-1"><label htmlFor="inference-block-size">PagedAttention Block Size</label><span className="font-mono">{cfg.blockSize} tok</span></div>
+            <input id="inference-block-size" type="range" min={8} max={32} step={8} value={cfg.blockSize} onChange={(e) => setCfg({ ...cfg, blockSize: Number(e.target.value) })} className="w-full accent-[var(--accent)]" />
           </div>
         </aside>
 
         <div className="lg:col-span-8 space-y-4 min-w-0">
           {/* VRAM Status Banner */}
-          <div className={`rounded-lg border p-4 ${res.fitsInGpu ? "border-emerald-300 bg-emerald-50/40 dark:border-emerald-800 dark:bg-emerald-950/20" : "border-rose-300 bg-rose-50/50 dark:border-rose-800 dark:bg-rose-950/25"}`}>
+          <div className={`rounded-lg border p-4 ${res.fitsInGpu ? "nx-state-success" : "nx-state-error"}`}>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="inline-flex items-center gap-1.5 font-semibold">
-                {res.fitsInGpu ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <AlertTriangle className="h-4 w-4 text-rose-600" />}
+                {res.fitsInGpu ? <CheckCircle2 className="h-4 w-4 text-[var(--success)]" /> : <AlertTriangle className="h-4 w-4 text-[var(--danger)]" />}
                 {res.fitsInGpu ? "显存充裕，可安全装载" : "显存超限 (OOM 风险)！请增加 GPU 卡数、开启 FP8/INT4 量化或降低并发"}
               </span>
               <span className="font-mono font-bold tabular-nums">{res.totalVramGB} GB / {res.availableVramGB} GB ({res.utilizationPct}%)</span>
             </div>
             <div className="mt-2.5 flex h-3 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-              <div className="bg-blue-600" style={{ width: `${Math.min(100, (res.weightsGB / res.availableVramGB) * 100)}%` }} title={`权重 ${res.weightsGB}GB`} />
-              <div className="bg-amber-500" style={{ width: `${Math.min(100, (res.kvCacheGB / res.availableVramGB) * 100)}%` }} title={`KV Cache ${res.kvCacheGB}GB`} />
-              <div className="bg-slate-400" style={{ width: `${Math.min(100, (res.activationGB / res.availableVramGB) * 100)}%` }} title={`激活/缓冲 ${res.activationGB}GB`} />
+              <div className="bg-[var(--chart-4)]" style={{ width: `${Math.min(100, (res.weightsGB / res.availableVramGB) * 100)}%` }} title={`权重 ${res.weightsGB}GB`} />
+              <div className="bg-[var(--chart-3)]" style={{ width: `${Math.min(100, (res.kvCacheGB / res.availableVramGB) * 100)}%` }} title={`KV Cache ${res.kvCacheGB}GB`} />
+              <div className="bg-[var(--chart-2)]" style={{ width: `${Math.min(100, (res.activationGB / res.availableVramGB) * 100)}%` }} title={`激活/缓冲 ${res.activationGB}GB`} />
             </div>
             <div className="mt-2 flex flex-wrap gap-4 text-[11px] font-mono text-[var(--text-secondary)]">
               <span>■ 权重: {res.weightsGB} GB</span>
@@ -177,7 +245,7 @@ export default function InferenceLabPage() {
                 {res.attentionComparison.map((a) => (
                   <div key={a.kind} className="flex items-center justify-between border-b border-[var(--border-default)] py-1 last:border-0">
                     <span className="font-sans text-[var(--text-secondary)]">{a.kind}</span>
-                    <span><strong>{a.kvCacheGB} GB</strong> <span className="text-emerald-600 dark:text-emerald-400">(-{a.savingPct}%)</span></span>
+                    <span><strong>{a.kvCacheGB} GB</strong> <span className="text-[var(--success)]">(-{a.savingPct}%)</span></span>
                   </div>
                 ))}
               </div>
@@ -189,7 +257,7 @@ export default function InferenceLabPage() {
                   <div key={q.precision} className="flex items-center justify-between border-b border-[var(--border-default)] py-1 last:border-0">
                     <span className="font-semibold">{q.precision}</span>
                     <span>权重 {q.weightsGB}GB · 总 {q.totalGB}GB</span>
-                    <span className={q.fits ? "text-emerald-600" : "text-rose-500"}>{q.fits ? "✓ 适配" : "✕ 超限"}</span>
+                    <span className={q.fits ? "text-[var(--success)]" : "text-[var(--danger)]"}>{q.fits ? "✓ 适配" : "✕ 超限"}</span>
                   </div>
                 ))}
               </div>
@@ -208,7 +276,7 @@ export default function InferenceLabPage() {
                       <div key={lane} className="grid grid-cols-8 gap-1">
                         {res.batchTimeline.map((slot) => {
                           const cell = slot[box.key][lane];
-                          const cls = cell.phase === "prefill" ? "bg-indigo-600 text-white" : cell.phase === "decode" ? "bg-sky-500 text-white" : "bg-[var(--bg-subtle)] text-[var(--text-muted)]";
+                          const cls = cell.phase === "prefill" ? "nx-chart-chip-5" : cell.phase === "decode" ? "nx-chart-chip-4" : "bg-[var(--bg-subtle)] text-[var(--text-muted)]";
                           return <div key={slot.tick} className={`rounded py-1 text-center ${cls}`}>{cell.phase === "pad" ? "PAD" : cell.req}</div>;
                         })}
                       </div>
@@ -223,12 +291,12 @@ export default function InferenceLabPage() {
           <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs">
               <h3 className="font-semibold">PagedAttention 物理显存 Block 池（24 块 × {cfg.blockSize} tok · 含 Shared Prefix）</h3>
-              <span className="font-mono text-[11px]">分页内部碎片 <strong className="text-emerald-600">{res.pagedWastePct}%</strong> vs 传统连续预留 <strong className="text-rose-500">{res.contiguousWastePct}%</strong></span>
+              <span className="font-mono text-[11px]">分页内部碎片 <strong className="text-[var(--success)]">{res.pagedWastePct}%</strong> vs 传统连续预留 <strong className="text-[var(--danger)]">{res.contiguousWastePct}%</strong></span>
             </div>
             <div className="grid grid-cols-6 sm:grid-cols-8 md:grid-cols-12 gap-1.5">
               {res.pagedBlocks.map((b) => (
                 <div key={b.blockId} className={`rounded border p-1.5 text-center font-mono text-[9.5px] ${ownerColor(b.owner, b.sharedPrefix)}`}>
-                  <div className="opacity-70">P{b.blockId}</div>
+                  <div>P{b.blockId}</div>
                   <div className="font-bold truncate">{b.owner ?? "Free"}</div>
                   <div>{b.owner ? `${b.usedTokens}/${b.capacity}` : "—"}</div>
                 </div>
@@ -245,7 +313,7 @@ export default function InferenceLabPage() {
                 { id: "dockerCompose", label: "Docker Compose", lang: "yaml" },
                 { id: "ollama", label: "Ollama Modelfile", lang: "bash" },
               ].map((t) => (
-                <button key={t.id} type="button" onClick={() => setDeployTab(t.id as typeof deployTab)} className={`rounded border px-2.5 py-1 ${deployTab === t.id ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border-default)] bg-[var(--bg-surface)]"}`}>
+                <button key={t.id} type="button" aria-pressed={deployTab === t.id} onClick={() => setDeployTab(t.id as typeof deployTab)} className={`rounded border px-2.5 py-1 ${deployTab === t.id ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border-default)] bg-[var(--bg-surface)]"}`}>
                   {t.label}
                 </button>
               ))}

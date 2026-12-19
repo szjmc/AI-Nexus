@@ -128,6 +128,47 @@ export class MiniMLP {
     return { prob: as[as.length - 1][0], zs, as };
   }
 
+  restoreParameters(weights: number[][][], biases: number[][]): boolean {
+    if (weights.length !== this.weights.length || biases.length !== this.biases.length) return false;
+    const validWeights = weights.every((layer, layerIndex) =>
+      Array.isArray(layer) && layer.length === this.sizes[layerIndex + 1] && layer.every((row) =>
+        Array.isArray(row) && row.length === this.sizes[layerIndex] && row.every(Number.isFinite),
+      ),
+    );
+    const validBiases = biases.every((layer, layerIndex) =>
+      Array.isArray(layer) && layer.length === this.sizes[layerIndex + 1] && layer.every(Number.isFinite),
+    );
+    if (!validWeights || !validBiases) return false;
+    this.weights = weights.map((layer) => layer.map((row) => [...row]));
+    this.biases = biases.map((layer) => [...layer]);
+    return true;
+  }
+
+  evaluate(data: DataPoint2D[]): { trainLoss: number; valLoss: number; acc: number } {
+    let trainLoss = 0;
+    let trainCount = 0;
+    let valLoss = 0;
+    let valCount = 0;
+    let correct = 0;
+    for (const point of data) {
+      const probability = Math.max(1e-6, Math.min(1 - 1e-6, this.forward([point.x, point.y]).prob));
+      const loss = -(point.label * Math.log(probability) + (1 - point.label) * Math.log(1 - probability));
+      if (point.isVal) {
+        valLoss += loss;
+        valCount++;
+      } else {
+        trainLoss += loss;
+        trainCount++;
+        if ((probability >= 0.5 ? 1 : 0) === point.label) correct++;
+      }
+    }
+    return {
+      trainLoss: Number((trainLoss / Math.max(1, trainCount)).toFixed(4)),
+      valLoss: Number((valLoss / Math.max(1, valCount)).toFixed(4)),
+      acc: Number(((correct / Math.max(1, trainCount)) * 100).toFixed(1)),
+    };
+  }
+
   trainEpoch(data: DataPoint2D[], lr: number, l2: number): { trainLoss: number; valLoss: number; acc: number } {
     const L = this.weights.length;
     const dW = this.weights.map((layer) => layer.map((row) => row.map(() => 0)));
@@ -290,4 +331,77 @@ export function runKMeans(
     });
   }
   return { assignments, centroids };
+}
+
+export interface DbscanResult {
+  labels: number[];
+  coreIndices: number[];
+  clusterCount: number;
+  noiseCount: number;
+}
+
+/** Density-based spatial clustering with Euclidean neighborhood search. -1 labels noise. */
+export function runDbscan(points: { x: number; y: number }[], eps = 0.32, minPoints = 4): DbscanResult {
+  const radius = Math.max(0.01, eps);
+  const minSamples = Math.max(2, Math.floor(minPoints));
+  const labels = new Array<number>(points.length).fill(-2); // -2 = unvisited
+  const coreIndices: number[] = [];
+  const neighborsOf = (index: number) => points.map((point, candidate) => ({ point, candidate }))
+    .filter(({ point }) => Math.hypot(point.x - points[index].x, point.y - points[index].y) <= radius)
+    .map(({ candidate }) => candidate);
+  let cluster = 0;
+
+  for (let index = 0; index < points.length; index++) {
+    if (labels[index] !== -2) continue;
+    const neighbors = neighborsOf(index);
+    if (neighbors.length < minSamples) {
+      labels[index] = -1;
+      continue;
+    }
+    coreIndices.push(index);
+    labels[index] = cluster;
+    const queue = [...neighbors];
+    const queued = new Set(queue);
+    for (let cursor = 0; cursor < queue.length; cursor++) {
+      const candidate = queue[cursor];
+      if (labels[candidate] === -1) labels[candidate] = cluster;
+      if (labels[candidate] !== -2) continue;
+      labels[candidate] = cluster;
+      const candidateNeighbors = neighborsOf(candidate);
+      if (candidateNeighbors.length >= minSamples) {
+        coreIndices.push(candidate);
+        for (const neighbor of candidateNeighbors) {
+          if (!queued.has(neighbor)) {
+            queued.add(neighbor);
+            queue.push(neighbor);
+          }
+        }
+      }
+    }
+    cluster++;
+  }
+  return { labels, coreIndices: Array.from(new Set(coreIndices)), clusterCount: cluster, noiseCount: labels.filter((label) => label === -1).length };
+}
+
+/** Principal component projection for 2D teaching datasets; returns centered coordinates and variance ratios. */
+export function runPca2D(points: { x: number; y: number }[]): { projected: [number, number][]; explainedVariance: [number, number] } {
+  if (!points.length) return { projected: [], explainedVariance: [0, 0] };
+  const meanX = points.reduce((sum, point) => sum + point.x, 0) / points.length;
+  const meanY = points.reduce((sum, point) => sum + point.y, 0) / points.length;
+  const centered = points.map((point) => [point.x - meanX, point.y - meanY] as [number, number]);
+  const xx = centered.reduce((sum, [x]) => sum + x * x, 0) / Math.max(1, points.length - 1);
+  const yy = centered.reduce((sum, [, y]) => sum + y * y, 0) / Math.max(1, points.length - 1);
+  const xy = centered.reduce((sum, [x, y]) => sum + x * y, 0) / Math.max(1, points.length - 1);
+  const trace = xx + yy;
+  const root = Math.sqrt(Math.max(0, (xx - yy) ** 2 + 4 * xy * xy));
+  const lambda1 = Math.max(0, (trace + root) / 2);
+  const lambda2 = Math.max(0, (trace - root) / 2);
+  const angle = 0.5 * Math.atan2(2 * xy, xx - yy);
+  const axis1: [number, number] = [Math.cos(angle), Math.sin(angle)];
+  const axis2: [number, number] = [-axis1[1], axis1[0]];
+  const projected = centered.map(([x, y]) => [x * axis1[0] + y * axis1[1], x * axis2[0] + y * axis2[1]] as [number, number]);
+  return {
+    projected,
+    explainedVariance: [Number((lambda1 / (trace || 1)).toFixed(4)), Number((lambda2 / (trace || 1)).toFixed(4))],
+  };
 }

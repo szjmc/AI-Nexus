@@ -8,9 +8,9 @@ import { Play, Download, RotateCcw, Bot, ShieldCheck, CheckCircle2, XCircle, Loa
 import { RichMarkdown } from "@/components/math-text";
 import { useApp } from "@/components/providers";
 
-const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
+const MonacoEditor = dynamic(() => import("@/components/local-monaco-editor"), {
   ssr: false,
-  loading: () => <div className="flex h-full items-center justify-center bg-[#0f172a] font-mono text-xs text-slate-400">正在加载 Monaco Editor...</div>,
+  loading: () => <div role="status" aria-live="polite" className="flex h-full items-center justify-center bg-[var(--code-background)] font-mono text-xs text-[var(--text-muted)]">正在加载 Monaco Editor...</div>,
 });
 
 interface CodeTpl {
@@ -257,13 +257,13 @@ function CodeLabInner() {
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 text-xs">
         <div className="flex items-center gap-2 min-w-0">
           <FileCode2 className="h-4 w-4 text-[var(--accent)] shrink-0" />
-          <span className="font-bold text-[var(--text-primary)] truncate">在线代码实验室 (IDE)</span>
-          <span className="hidden sm:inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-[10.5px] text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60">
+          <h1 className="font-bold text-[var(--text-primary)] truncate">在线代码实验室 (IDE)</h1>
+          <span className="nx-state-success hidden sm:inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10.5px]">
             <ShieldCheck className="h-3 w-3" /> {engineLabel}
           </span>
         </div>
         <div className="flex items-center gap-1.5">
-          <button type="button" disabled={status === "running"} onClick={runCode} className="inline-flex items-center gap-1.5 rounded bg-emerald-600 px-3.5 py-1.5 font-medium text-white hover:bg-emerald-700 disabled:opacity-60">
+          <button type="button" disabled={status === "running"} onClick={runCode} className="inline-flex items-center gap-1.5 rounded bg-[var(--success-action)] px-3.5 py-1.5 font-medium text-[var(--accent-foreground)] hover:bg-[var(--success-action-hover)] disabled:opacity-60">
             {status === "running" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
             运行与测试
           </button>
@@ -317,25 +317,26 @@ function CodeLabInner() {
                 scrollBeyondLastLine: false,
                 wordWrap: "on",
                 padding: { top: 12 },
-                fontFamily: "var(--font-jetbrains), monospace",
+                fontFamily: "var(--font-mono)",
+                ariaLabel: active ? `${active.title} 代码编辑器` : "代码编辑器",
               }}
             />
           </div>
 
           {/* Bottom Terminal */}
-          <div className="h-[195px] shrink-0 bg-[#0b1120] text-slate-100 flex flex-col">
-            <div className="flex items-center justify-between border-b border-slate-800 px-3 py-1.5 font-mono text-[11px] text-slate-400">
+          <div className="h-[195px] shrink-0 bg-[var(--terminal-background)] text-[var(--terminal-foreground)] flex flex-col">
+            <div className="flex items-center justify-between border-b border-[var(--border-default)] px-3 py-1.5 font-mono text-[11px] text-[var(--terminal-muted)]">
               <span className="inline-flex items-center gap-1.5">
-                <Terminal className="h-3.5 w-3.5 text-sky-400" /> 终端输出 / 断言结果
-                {status === "success" && <span className="inline-flex items-center gap-1 text-emerald-400"><CheckCircle2 className="h-3 w-3" /> 成功</span>}
-                {(status === "error" || status === "blocked") && <span className="inline-flex items-center gap-1 text-rose-400"><XCircle className="h-3 w-3" /> {status === "blocked" ? "已拦截" : "报错"}</span>}
+                <Terminal className="h-3.5 w-3.5 text-[var(--chart-4)]" /> 终端输出 / 断言结果
+                {status === "success" && <span className="inline-flex items-center gap-1 text-[var(--terminal-success)]"><CheckCircle2 className="h-3 w-3" /> 成功</span>}
+                {(status === "error" || status === "blocked") && <span className="inline-flex items-center gap-1 text-[var(--terminal-error)]"><XCircle className="h-3 w-3" /> {status === "blocked" ? "已拦截" : "报错"}</span>}
               </span>
               <span>{durationMs > 0 ? `${durationMs} ms` : pyReady === "loading" ? "Pyodide 加载中..." : "就绪"}</span>
             </div>
             <div className="flex-1 overflow-auto p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
-              {stdout && <div className="text-emerald-200">{stdout}</div>}
-              {stderr && <div className="text-rose-400 mt-1">{stderr}</div>}
-              {!stdout && !stderr && <div className="text-slate-500">点击上方「运行与测试」在安全隔离沙箱中执行当前代码。</div>}
+              {stdout && <div className="text-[var(--terminal-success)]">{stdout}</div>}
+              {stderr && <div className="text-[var(--terminal-error)] mt-1">{stderr}</div>}
+              {!stdout && !stderr && <div className="text-[var(--terminal-muted)]">点击上方「运行与测试」在安全隔离沙箱中执行当前代码。</div>}
             </div>
           </div>
         </div>

@@ -1,8 +1,23 @@
 /**
- * Real educational Transformer forward-pass engine (d_model = 8, deterministic weights).
- * Performs exact matrix math for every stage from tokenization to nucleus sampling.
- * Explicitly tagged as `educational_tiny_model` so users distinguish it from production LLMs.
+ * Small, deterministic educational Transformer. Every matrix and probability
+ * shown by the lab is computed locally from the provided input and weights.
+ * It is deliberately NOT a pretrained language model or production tokenizer.
  */
+
+export type Matrix = number[][];
+export type TokenizerKind = "mini-bpe" | "character";
+export type ActivationKind = "silu" | "relu" | "gelu";
+export type SamplingStrategy = "sample" | "greedy";
+
+export interface TransformerWeights {
+  W_Q: Matrix;
+  W_K: Matrix;
+  W_V: Matrix;
+  W_O: Matrix;
+  W_gate: Matrix;
+  W_up: Matrix;
+  W_down: Matrix;
+}
 
 export interface TransformerConfig {
   numHeads: 1 | 2 | 4;
@@ -12,6 +27,16 @@ export interface TransformerConfig {
   topK: number;
   topP: number;
   seed?: number;
+  tokenizer?: TokenizerKind;
+  activation?: ActivationKind;
+  samplingStrategy?: SamplingStrategy;
+  weights?: TransformerWeights;
+  block?: {
+    attention: boolean;
+    residual: boolean;
+    layerNorm: boolean;
+    ffn: boolean;
+  };
 }
 
 export interface TokenItem {
@@ -20,16 +45,29 @@ export interface TokenItem {
   id: number;
 }
 
+export interface TokenizationResult {
+  tokens: TokenItem[];
+  tokenizer: TokenizerKind;
+  totalTokens: number;
+  truncated: boolean;
+  maxTokens: number;
+  note: string;
+}
+
 export interface HeadAttentionResult {
   headIndex: number;
   dHead: number;
-  Q: number[][];
-  K: number[][];
-  V: number[][];
-  rawScores: number[][];
+  Q: Matrix;
+  K: Matrix;
+  V: Matrix;
+  /** Unscaled QK^T scores. */
+  dotScores: Matrix;
+  /** QK^T / sqrt(dHead). */
+  scaledScores: Matrix;
+  /** Scaled scores with future positions hidden as null. */
   maskedScores: (number | null)[][];
-  weights: number[][];
-  output: number[][];
+  weights: Matrix;
+  output: Matrix;
 }
 
 export interface SamplingCandidate {
@@ -51,29 +89,41 @@ export interface TransformerTrace {
   numHeads: number;
   dHead: number;
   inputText: string;
+  tokenization: TokenizationResult;
   tokens: TokenItem[];
-  embeddings: number[][];
-  posEncodings: number[][];
-  encodedInput: number[][];
-  W_Q: number[][];
-  W_K: number[][];
-  W_V: number[][];
-  Q_full: number[][];
-  K_full: number[][];
-  V_full: number[][];
+  embeddings: Matrix;
+  posEncodings: Matrix;
+  encodedInput: Matrix;
+  W_Q: Matrix;
+  W_K: Matrix;
+  W_V: Matrix;
+  W_O: Matrix;
+  W_gate: Matrix;
+  W_up: Matrix;
+  W_down: Matrix;
+  Q_full: Matrix;
+  K_full: Matrix;
+  V_full: Matrix;
   heads: HeadAttentionResult[];
-  avgAttention: number[][];
-  concatOutput: number[][];
-  norm1Output: number[][];
-  ffnHidden: number[][];
-  ffnOutput: number[][];
-  finalHidden: number[][];
+  avgAttention: Matrix;
+  concatOutput: Matrix;
+  attentionOutput: Matrix;
+  residual1: Matrix;
+  norm1Output: Matrix;
+  ffnHidden: Matrix;
+  ffnOutput: Matrix;
+  finalHidden: Matrix;
   candidates: SamplingCandidate[];
   sampledToken: SamplingCandidate;
   greedyToken: SamplingCandidate;
+  block: Required<NonNullable<TransformerConfig["block"]>>;
+  activation: ActivationKind;
   durationMs: number;
 }
 
+const D_MODEL = 8;
+const D_FF = 16;
+const MAX_SEQUENCE_LENGTH = 64;
 const MINI_VOCAB = [
   "<pad>", "<bos>", "<eos>", "<unk>",
   "Transformer", "Attention", "LLM", "RAG", "Agent", "Token", "KV", "Cache",
@@ -88,300 +138,397 @@ const MINI_VOCAB = [
 ];
 
 function seededRandom(seed: number): () => number {
-  let s = seed >>> 0;
+  let state = seed >>> 0;
   return () => {
-    s = (Math.imul(1664525, s) + 1013904223) >>> 0;
-    return s / 4294967296;
+    state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+    return state / 4294967296;
   };
 }
 
-function hashStr(s: string): number {
-  let h = 2166136261 >>> 0;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
+function hashString(value: string): number {
+  let hash = 2166136261 >>> 0;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
   }
-  return h;
+  return hash;
 }
 
-function round(n: number, digits = 3): number {
-  const f = Math.pow(10, digits);
-  return Math.round(n * f) / f;
+function round(value: number, digits = 4): number {
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
 }
 
-function makeMatrix(rows: number, cols: number, seed: number, scale = 0.7): number[][] {
-  const rng = seededRandom(seed);
+function makeMatrix(rows: number, columns: number, seed: number, scale = 0.7): Matrix {
+  const random = seededRandom(seed);
   return Array.from({ length: rows }, () =>
-    Array.from({ length: cols }, () => round((rng() * 2 - 1) * scale, 3))
+    Array.from({ length: columns }, () => round((random() * 2 - 1) * scale, 3))
   );
 }
 
-function matMul(A: number[][], B: number[][]): number[][] {
-  const m = A.length;
-  const k = A[0]?.length ?? 0;
-  const n = B[0]?.length ?? 0;
-  const out: number[][] = Array.from({ length: m }, () => new Array(n).fill(0));
-  for (let i = 0; i < m; i++) {
-    for (let j = 0; j < n; j++) {
-      let s = 0;
-      for (let t = 0; t < k; t++) s += A[i][t] * B[t][j];
-      out[i][j] = round(s, 4);
+/** Deterministic weights allow a reset to reproduce the exact same trace. */
+export function createInitialTransformerWeights(): TransformerWeights {
+  return {
+    W_Q: makeMatrix(D_MODEL, D_MODEL, 101, 0.72),
+    W_K: makeMatrix(D_MODEL, D_MODEL, 202, 0.72),
+    W_V: makeMatrix(D_MODEL, D_MODEL, 303, 0.72),
+    W_O: makeMatrix(D_MODEL, D_MODEL, 404, 0.55),
+    W_gate: makeMatrix(D_MODEL, D_FF, 505, 0.55),
+    W_up: makeMatrix(D_MODEL, D_FF, 606, 0.55),
+    W_down: makeMatrix(D_FF, D_MODEL, 707, 0.55),
+  };
+}
+
+export function multiplyMatrices(left: Matrix, right: Matrix): Matrix {
+  const rows = left.length;
+  const inner = left[0]?.length ?? 0;
+  const columns = right[0]?.length ?? 0;
+  if (inner !== (right.length ?? 0)) {
+    throw new Error(`矩阵维度不匹配：(${rows}, ${inner}) × (${right.length}, ${columns})`);
+  }
+  if (left.some((row) => row.length !== inner) || right.some((row) => row.length !== columns)) {
+    throw new Error("矩阵必须为规则的二维数组");
+  }
+  const output = Array.from({ length: rows }, () => new Array<number>(columns).fill(0));
+  for (let i = 0; i < rows; i++) {
+    for (let j = 0; j < columns; j++) {
+      let sum = 0;
+      for (let k = 0; k < inner; k++) sum += left[i][k] * right[k][j];
+      output[i][j] = round(sum, 4);
     }
   }
-  return out;
+  return output;
 }
 
-function transpose(A: number[][]): number[][] {
-  const m = A.length;
-  const n = A[0]?.length ?? 0;
-  return Array.from({ length: n }, (_, j) => Array.from({ length: m }, (_, i) => A[i][j]));
+function transpose(matrix: Matrix): Matrix {
+  const columns = matrix[0]?.length ?? 0;
+  return Array.from({ length: columns }, (_, j) => matrix.map((row) => row[j]));
 }
 
-function softmaxRow(vals: (number | null)[]): number[] {
-  const valid = vals.filter((v): v is number => v !== null && Number.isFinite(v));
-  const maxV = valid.length ? Math.max(...valid) : 0;
-  const exps = vals.map((v) => (v === null ? 0 : Math.exp(v - maxV)));
-  const sum = exps.reduce((a, b) => a + b, 0) || 1;
-  return exps.map((e) => round(e / sum, 4));
+function addMatrices(left: Matrix, right: Matrix): Matrix {
+  if (left.length !== right.length || left.some((row, i) => row.length !== right[i]?.length)) {
+    throw new Error("Residual 相加的矩阵维度不一致");
+  }
+  return left.map((row, i) => row.map((value, j) => round(value + right[i][j], 4)));
 }
 
-function rmsNormRow(row: number[], eps = 1e-5): number[] {
-  const meanSq = row.reduce((a, v) => a + v * v, 0) / (row.length || 1);
-  const inv = 1 / Math.sqrt(meanSq + eps);
-  return row.map((v) => round(v * inv, 3));
+function zerosLike(matrix: Matrix): Matrix {
+  return matrix.map((row) => row.map(() => 0));
 }
 
-function silu(x: number): number {
-  return x / (1 + Math.exp(-x));
+function normalizeWeights(input?: TransformerWeights): TransformerWeights {
+  const fallback = createInitialTransformerWeights();
+  if (!input) return fallback;
+  const expected: Record<keyof TransformerWeights, [number, number]> = {
+    W_Q: [D_MODEL, D_MODEL],
+    W_K: [D_MODEL, D_MODEL],
+    W_V: [D_MODEL, D_MODEL],
+    W_O: [D_MODEL, D_MODEL],
+    W_gate: [D_MODEL, D_FF],
+    W_up: [D_MODEL, D_FF],
+    W_down: [D_FF, D_MODEL],
+  };
+  const result = { ...fallback };
+  for (const key of Object.keys(expected) as (keyof TransformerWeights)[]) {
+    const [rows, columns] = expected[key];
+    const candidate = input[key];
+    if (
+      Array.isArray(candidate) && candidate.length === rows &&
+      candidate.every((row) => Array.isArray(row) && row.length === columns && row.every(Number.isFinite))
+    ) {
+      result[key] = candidate.map((row) => row.map((value) => round(value, 4)));
+    }
+  }
+  return result;
 }
 
+function softmaxRow(values: (number | null)[]): number[] {
+  const validValues = values.filter((value): value is number => value !== null && Number.isFinite(value));
+  if (validValues.length === 0) return values.map(() => 0);
+  const maxValue = Math.max(...validValues);
+  const exponentials = values.map((value) => value === null ? 0 : Math.exp(value - maxValue));
+  const sum = exponentials.reduce((total, value) => total + value, 0) || 1;
+  return exponentials.map((value) => round(value / sum, 4));
+}
+
+function rmsNormRow(row: number[], epsilon = 1e-5): number[] {
+  if (row.length === 0) return [];
+  const meanSquare = row.reduce((total, value) => total + value * value, 0) / row.length;
+  const scale = 1 / Math.sqrt(meanSquare + epsilon);
+  return row.map((value) => round(value * scale, 4));
+}
+
+function activate(value: number, kind: ActivationKind): number {
+  if (kind === "relu") return Math.max(0, value);
+  if (kind === "gelu") {
+    const c = Math.sqrt(2 / Math.PI);
+    return 0.5 * value * (1 + Math.tanh(c * (value + 0.044715 * value ** 3)));
+  }
+  return value / (1 + Math.exp(-Math.max(-40, Math.min(40, value))));
+}
+
+function embeddingFor(token: TokenItem, dimension: number): number[] {
+  const random = seededRandom(token.id * 7919 + 17);
+  return Array.from({ length: dimension }, () => round((random() * 2 - 1) * 0.85, 3));
+}
+
+function positionalSinusoid(position: number, dimension: number): number[] {
+  return Array.from({ length: dimension }, (_, index) => {
+    const angle = position / 10000 ** ((2 * Math.floor(index / 2)) / dimension);
+    return round(index % 2 === 0 ? Math.sin(angle) : Math.cos(angle), 4);
+  });
+}
+
+function ropePosition(position: number, dimension: number): number[] {
+  const result = new Array<number>(dimension).fill(0);
+  for (let index = 0; index < dimension; index += 2) {
+    const frequency = 10000 ** (-index / dimension);
+    const angle = position * frequency;
+    result[index] = round(Math.cos(angle), 4);
+    if (index + 1 < dimension) result[index + 1] = round(Math.sin(angle), 4);
+  }
+  return result;
+}
+
+function applyRoPE(matrix: Matrix): Matrix {
+  return matrix.map((row, position) => {
+    const output = [...row];
+    for (let index = 0; index + 1 < row.length; index += 2) {
+      const angle = position * 10000 ** (-index / row.length);
+      const cosine = Math.cos(angle);
+      const sine = Math.sin(angle);
+      output[index] = round(row[index] * cosine - row[index + 1] * sine, 4);
+      output[index + 1] = round(row[index] * sine + row[index + 1] * cosine, 4);
+    }
+    return output;
+  });
+}
+
+function tokenId(token: string): number {
+  const exactIndex = MINI_VOCAB.findIndex((vocabToken) => vocabToken.toLowerCase() === token.replace(/^##/, "").toLowerCase());
+  return exactIndex >= 0 ? exactIndex + 100 : 1000 + hashString(token) % 30000;
+}
+
+export function tokenizeTeachingText(text: string, tokenizer: TokenizerKind = "mini-bpe"): TokenizationResult {
+  const cleaned = text.trim();
+  let pieces: string[] = [];
+  if (cleaned) {
+    const segments = cleaned.match(/[A-Za-z0-9]+|[\u4e00-\u9fff]|[^\sA-Za-z0-9\u4e00-\u9fff]/gu) || [];
+    for (const segment of segments) {
+      if (tokenizer === "character" && /^[\u4e00-\u9fff]$/u.test(segment)) {
+        pieces.push(segment);
+      } else if (/^[A-Za-z0-9]+$/.test(segment) && segment.length > 7) {
+        // A visible teaching approximation of a subword split, not a production BPE vocabulary.
+        const splitAt = Math.ceil(segment.length * 0.6);
+        pieces.push(segment.slice(0, splitAt), `##${segment.slice(splitAt)}`);
+      } else {
+        pieces.push(segment);
+      }
+    }
+  }
+  const totalTokens = pieces.length;
+  const tokens = pieces.slice(0, MAX_SEQUENCE_LENGTH).map((piece, index) => ({
+    index,
+    text: piece,
+    id: tokenId(piece),
+  }));
+  return {
+    tokens,
+    tokenizer,
+    totalTokens,
+    truncated: totalTokens > MAX_SEQUENCE_LENGTH,
+    maxTokens: MAX_SEQUENCE_LENGTH,
+    note: tokenizer === "mini-bpe"
+      ? "Mini-BPE 教学分词器：使用简化规则与哈希 OOV ID，不等同于任何厂商模型 Tokenizer。"
+      : "字符级教学分词器：中文按单字拆分、英文保留词段；仅用于对比分词粒度。",
+  };
+}
+
+/** Kept as a small convenience for existing callers. */
 export function tokenizeMiniBPE(text: string): TokenItem[] {
-  const cleaned = text.trim() || "Transformer 自注意力";
-  const parts = cleaned.match(/[A-Za-z0-9]+|[\u4e00-\u9fa5]|[^\sA-Za-z0-9\u4e00-\u9fa5]/g) || ["AI"];
-  const rawTokens: string[] = [];
+  return tokenizeTeachingText(text, "mini-bpe").tokens;
+}
 
-  for (const p of parts) {
-    if (/^[A-Za-z0-9]+$/.test(p) && p.length > 7) {
-      // Simulate BPE subword split for long English words
-      const mid = Math.ceil(p.length * 0.6);
-      rawTokens.push(p.slice(0, mid), "##" + p.slice(mid));
-    } else {
-      rawTokens.push(p);
+function buildLogits(hidden: number[], inputText: string, temperature: number, topK: number, topP: number, seed: number, strategy: SamplingStrategy) {
+  const hasCjk = /[\u4e00-\u9fff]/u.test(inputText);
+  const vocabulary = hasCjk
+    ? ["机制", "计算", "矩阵", "架构", "核心", "并", "模型", "权重", "向量", "检索", "缓存", "。"]
+    : ["model", "parallel", "matrix", "attention", "vector", "context", "fast", "layer", "memory", "softmax", "score", "scale"];
+  const logits = vocabulary.map((token, index) => {
+    const id = 200 + index * 13;
+    const vector = embeddingFor({ index, text: token, id }, D_MODEL);
+    const dot = hidden.reduce((sum, value, dimension) => sum + value * vector[dimension], 0);
+    const logit = round(dot * 2.1 + (index === 0 ? 1.15 : index === 1 ? 0.72 : index === 2 ? 0.42 : 0), 4);
+    return { token, id, logit, scaledLogit: round(logit / Math.max(0.05, Math.min(2.5, temperature)), 4) };
+  }).sort((a, b) => b.logit - a.logit);
+
+  const baseProbabilities = softmaxRow(logits.map((candidate) => candidate.scaledLogit));
+  const keepTopK = Math.max(1, Math.min(vocabulary.length, Math.round(topK)));
+  const keepTopP = Math.max(0.05, Math.min(1, topP));
+  let cumulativeProbability = 0;
+  const filtered = logits.map((candidate, index) => {
+    const probability = baseProbabilities[index];
+    let kept = true;
+    let reason: string | undefined;
+    if (index >= keepTopK) {
+      kept = false;
+      reason = `Top-K (${keepTopK}) 截断`;
+    } else if (index > 0 && cumulativeProbability >= keepTopP) {
+      kept = false;
+      reason = `Top-P (${keepTopP.toFixed(2)}) 截断`;
     }
-    if (rawTokens.length >= 14) break;
+    if (kept) cumulativeProbability += probability;
+    return { ...candidate, baseProb: probability, kept, reason };
+  });
+  const keptSum = filtered.reduce((sum, candidate) => sum + (candidate.kept ? candidate.baseProb : 0), 0) || 1;
+  const candidates: SamplingCandidate[] = filtered.map((candidate) => ({
+    ...candidate,
+    filteredProb: candidate.kept ? round(candidate.baseProb / keptSum, 4) : 0,
+  }));
+  const greedyToken = candidates[0];
+  let sampledToken = greedyToken;
+  if (strategy === "sample") {
+    const random = seededRandom(seed >>> 0)();
+    let cumulative = 0;
+    for (const candidate of candidates) {
+      if (!candidate.kept) continue;
+      cumulative += candidate.filteredProb;
+      if (random <= cumulative) {
+        sampledToken = candidate;
+        break;
+      }
+    }
   }
-
-  return rawTokens.slice(0, 14).map((tok, index) => {
-    const exactIdx = MINI_VOCAB.findIndex((v) => v.toLowerCase() === tok.replace(/^##/, "").toLowerCase());
-    const id = exactIdx >= 0 ? exactIdx + 100 : 1000 + (hashStr(tok) % 30000);
-    return { index, text: tok, id };
-  });
+  return { candidates, sampledToken, greedyToken };
 }
 
-function getEmbedding(token: TokenItem, dModel: number): number[] {
-  const rng = seededRandom(token.id * 7919 + 17);
-  return Array.from({ length: dModel }, () => round((rng() * 2 - 1) * 0.85, 3));
-}
-
-function getSinusoidalPE(pos: number, dModel: number): number[] {
-  return Array.from({ length: dModel }, (_, i) => {
-    const angle = pos / Math.pow(10000, (2 * Math.floor(i / 2)) / dModel);
-    return round(i % 2 === 0 ? Math.sin(angle) : Math.cos(angle), 3);
-  });
-}
-
-function applyRoPE(mat: number[][]): number[][] {
-  return mat.map((row, pos) => {
-    const out = [...row];
-    for (let i = 0; i < row.length - 1; i += 2) {
-      const theta = pos * Math.pow(10000, -i / row.length);
-      const cos = Math.cos(theta);
-      const sin = Math.sin(theta);
-      out[i] = round(row[i] * cos - row[i + 1] * sin, 3);
-      out[i + 1] = round(row[i] * sin + row[i + 1] * cos, 3);
-    }
-    return out;
-  });
-}
-
-export function runTransformerForward(
-  inputText: string,
-  config: TransformerConfig
-): TransformerTrace {
-  const t0 = performance.now();
-  const dModel = 8;
-  const dFF = 16;
+export function runTransformerForward(inputText: string, config: TransformerConfig): TransformerTrace {
+  const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
   const numHeads = config.numHeads;
-  const dHead = dModel / numHeads;
+  if (![1, 2, 4].includes(numHeads)) throw new Error("d_model=8 时 Head 数仅支持 1、2 或 4，以确保每个 Head 至少包含两个 RoPE 通道。");
+  const dHead = D_MODEL / numHeads;
+  const tokenizer = config.tokenizer ?? "mini-bpe";
+  const tokenization = tokenizeTeachingText(inputText, tokenizer);
+  // Keep matrix shapes defined for an empty prompt while leaving the tokenizer's
+  // actual token count at zero; the UI labels this as an explicit empty-input sentinel.
+  const tokens = tokenization.tokens.length > 0
+    ? tokenization.tokens
+    : [{ index: 0, text: "<empty>", id: 3 }];
+  const weights = normalizeWeights(config.weights);
+  const block = {
+    attention: config.block?.attention ?? true,
+    residual: config.block?.residual ?? true,
+    layerNorm: config.block?.layerNorm ?? true,
+    ffn: config.block?.ffn ?? true,
+  };
+  const activation = config.activation ?? "silu";
 
-  const tokens = tokenizeMiniBPE(inputText);
-  const seqLen = tokens.length;
-
-  const embeddings = tokens.map((tok) => getEmbedding(tok, dModel));
-  const posEncodings = tokens.map((_, pos) =>
+  const embeddings = tokens.map((token) => embeddingFor(token, D_MODEL));
+  const posEncodings = tokens.map((_, position) =>
     config.posEncoding === "sinusoidal"
-      ? getSinusoidalPE(pos, dModel)
-      : Array.from({ length: dModel }, (_, i) =>
-          round(Math.cos(pos * Math.pow(10000, -Math.floor(i / 2) * 2 / dModel)), 3)
-        )
+      ? positionalSinusoid(position, D_MODEL)
+      : ropePosition(position, D_MODEL)
+  );
+  const encodedInput = embeddings.map((embedding, position) =>
+    config.posEncoding === "sinusoidal"
+      ? embedding.map((value, dimension) => round(value + posEncodings[position][dimension] * 0.5, 4))
+      : [...embedding]
   );
 
-  const encodedInput = embeddings.map((emb, i) =>
-    config.posEncoding === "sinusoidal"
-      ? emb.map((v, j) => round(v + posEncodings[i][j] * 0.5, 3))
-      : emb
-  );
-
-  const W_Q = makeMatrix(dModel, dModel, 101, 0.72);
-  const W_K = makeMatrix(dModel, dModel, 202, 0.72);
-  const W_V = makeMatrix(dModel, dModel, 303, 0.72);
-  const W_O = makeMatrix(dModel, dModel, 404, 0.55);
-
-  let Q_full = matMul(encodedInput, W_Q);
-  let K_full = matMul(encodedInput, W_K);
-  const V_full = matMul(encodedInput, W_V);
-
+  let Q_full = multiplyMatrices(encodedInput, weights.W_Q);
+  let K_full = multiplyMatrices(encodedInput, weights.W_K);
+  const V_full = multiplyMatrices(encodedInput, weights.W_V);
   if (config.posEncoding === "rope") {
     Q_full = applyRoPE(Q_full);
     K_full = applyRoPE(K_full);
   }
 
   const heads: HeadAttentionResult[] = [];
-  const scale = Math.sqrt(dHead);
-
-  for (let h = 0; h < numHeads; h++) {
-    const start = h * dHead;
-    const Q = Q_full.map((r) => r.slice(start, start + dHead).map((v) => round(v, 3)));
-    const K = K_full.map((r) => r.slice(start, start + dHead).map((v) => round(v, 3)));
-    const V = V_full.map((r) => r.slice(start, start + dHead).map((v) => round(v, 3)));
-
-    const rawScores = matMul(Q, transpose(K)).map((row) => row.map((v) => round(v / scale, 3)));
-    const maskedScores: (number | null)[][] = rawScores.map((row, i) =>
-      row.map((v, j) => (config.causalMask && j > i ? null : v))
+  for (let headIndex = 0; headIndex < numHeads; headIndex++) {
+    const start = headIndex * dHead;
+    const Q = Q_full.map((row) => row.slice(start, start + dHead));
+    const K = K_full.map((row) => row.slice(start, start + dHead));
+    const V = V_full.map((row) => row.slice(start, start + dHead));
+    const dotScores = multiplyMatrices(Q, transpose(K));
+    const scaledScores = dotScores.map((row) => row.map((value) => round(value / Math.sqrt(dHead), 4)));
+    const maskedScores = scaledScores.map((row, queryIndex) =>
+      row.map((value, keyIndex) => config.causalMask && keyIndex > queryIndex ? null : value)
     );
-    const weights = maskedScores.map((row) => softmaxRow(row));
-    const output = matMul(weights, V).map((row) => row.map((v) => round(v, 3)));
-
-    heads.push({ headIndex: h, dHead, Q, K, V, rawScores, maskedScores, weights, output });
+    const weightsForHead = maskedScores.map(softmaxRow);
+    const output = multiplyMatrices(weightsForHead, V);
+    heads.push({ headIndex, dHead, Q, K, V, dotScores, scaledScores, maskedScores, weights: weightsForHead, output });
   }
 
-  const avgAttention: number[][] = Array.from({ length: seqLen }, (_, i) =>
-    Array.from({ length: seqLen }, (_, j) =>
-      round(heads.reduce((acc, h) => acc + h.weights[i][j], 0) / numHeads, 4)
-    )
+  const avgAttention: Matrix = tokens.map((_, queryIndex) =>
+    tokens.map((_, keyIndex) => round(
+      heads.length ? heads.reduce((sum, head) => sum + head.weights[queryIndex][keyIndex], 0) / heads.length : 0,
+      4
+    ))
+  );
+  const concatOutput: Matrix = tokens.map((_, position) => heads.flatMap((head) => head.output[position] ?? []));
+  const attentionOutput = multiplyMatrices(concatOutput, weights.W_O);
+  const usedAttentionOutput = block.attention ? attentionOutput : zerosLike(encodedInput);
+  const residual1 = block.residual ? addMatrices(usedAttentionOutput, encodedInput) : usedAttentionOutput;
+  const norm1Output = block.layerNorm ? residual1.map((row) => rmsNormRow(row)) : residual1;
+
+  const gate = multiplyMatrices(norm1Output, weights.W_gate);
+  const up = multiplyMatrices(norm1Output, weights.W_up);
+  const ffnHidden = gate.map((row, i) => row.map((value, j) => round(activate(value, activation) * (up[i]?.[j] ?? 0), 4)));
+  const ffnLinear = multiplyMatrices(ffnHidden, weights.W_down);
+  const ffnWithResidual = block.residual ? addMatrices(ffnLinear, norm1Output) : ffnLinear;
+  const ffnOutput = block.layerNorm ? ffnWithResidual.map((row) => rmsNormRow(row)) : ffnWithResidual;
+  const finalHidden = block.ffn ? ffnOutput : norm1Output;
+
+  const lastHidden = finalHidden[finalHidden.length - 1] ?? new Array<number>(D_MODEL).fill(0);
+  const seed = (config.seed ?? 2025) + hashString(inputText);
+  const { candidates, sampledToken, greedyToken } = buildLogits(
+    lastHidden,
+    inputText,
+    config.temperature,
+    config.topK,
+    config.topP,
+    seed,
+    config.samplingStrategy ?? "sample"
   );
 
-  const concatOutput: number[][] = Array.from({ length: seqLen }, (_, i) =>
-    heads.flatMap((h) => h.output[i])
-  );
-
-  const attnProj = matMul(concatOutput, W_O);
-  const norm1Output = attnProj.map((row, i) =>
-    rmsNormRow(row.map((v, j) => v + encodedInput[i][j]))
-  );
-
-  // SwiGLU FFN: (SiLU(x W_gate) * (x W_up)) W_down
-  const W_gate = makeMatrix(dModel, dFF, 505, 0.55);
-  const W_up = makeMatrix(dModel, dFF, 606, 0.55);
-  const W_down = makeMatrix(dFF, dModel, 707, 0.55);
-
-  const gate = matMul(norm1Output, W_gate);
-  const up = matMul(norm1Output, W_up);
-  const ffnHidden = gate.map((row, i) =>
-    row.map((g, j) => round(silu(g) * up[i][j], 3))
-  );
-  const ffnOutRaw = matMul(ffnHidden, W_down);
-  const ffnOutput = ffnOutRaw.map((row, i) =>
-    row.map((v, j) => round(v + norm1Output[i][j], 3))
-  );
-  const finalHidden = ffnOutput.map((row) => rmsNormRow(row));
-
-  // Output logits for last token over 12 contextual candidate tokens
-  const lastVec = finalHidden[seqLen - 1] ?? new Array(dModel).fill(0);
-  const hasCjk = /[\u4e00-\u9fa5]/.test(inputText);
-  const pool = hasCjk
-    ? ["机制", "计算", "矩阵", "架构", "核心", "并", "模型", "权重", "向量", "检索", "缓存", "。"]
-    : ["model", "parallel", "matrix", "attention", "vector", "context", "fast", "layer", "memory", "softmax", "score", "scale"];
-
-  const temp = Math.max(0.05, Math.min(2.5, config.temperature));
-  const rawLogits = pool.map((tok, idx) => {
-    const emb = getEmbedding({ index: idx, text: tok, id: 200 + idx * 13 }, dModel);
-    let dot = 0;
-    for (let d = 0; d < dModel; d++) dot += lastVec[d] * emb[d];
-    // Slight deterministic bias so ranking looks sharp & instructive
-    const logit = round(dot * 2.1 + (idx === 0 ? 1.15 : idx === 1 ? 0.72 : idx === 2 ? 0.42 : 0), 3);
-    return { token: tok, id: 200 + idx * 13, logit, scaledLogit: round(logit / temp, 3) };
-  });
-
-  rawLogits.sort((a, b) => b.logit - a.logit);
-  const baseProbs = softmaxRow(rawLogits.map((c) => c.scaledLogit));
-
-  const topK = Math.max(1, Math.min(pool.length, Math.round(config.topK)));
-  const topP = Math.max(0.05, Math.min(1.0, config.topP));
-
-  let cumP = 0;
-  const preliminary = rawLogits.map((c, idx) => {
-    const p = baseProbs[idx];
-    let kept = true;
-    let reason: string | undefined;
-    if (idx >= topK) {
-      kept = false;
-      reason = `Top-K (${topK}) 截断`;
-    } else if (idx > 0 && cumP >= topP) {
-      kept = false;
-      reason = `Top-P (${topP.toFixed(2)}) 截断`;
-    }
-    if (kept) cumP += p;
-    return { ...c, baseProb: p, kept, reason };
-  });
-
-  const keptSum = preliminary.reduce((acc, c) => acc + (c.kept ? c.baseProb : 0), 0) || 1;
-  const candidates: SamplingCandidate[] = preliminary.map((c) => ({
-    ...c,
-    filteredProb: c.kept ? round(c.baseProb / keptSum, 4) : 0,
-  }));
-
-  const rng = seededRandom(config.seed ?? Math.floor(Date.now() % 100000));
-  const r = rng();
-  let acc = 0;
-  let sampledToken = candidates[0];
-  for (const c of candidates) {
-    if (!c.kept) continue;
-    acc += c.filteredProb;
-    if (r <= acc) {
-      sampledToken = c;
-      break;
-    }
-  }
-
+  const finishedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
   return {
     mode: "educational_tiny_model",
-    modelNote: "教学微型 Transformer 真实矩阵计算（d_model=8, d_ff=16, 1层 SwiGLU + RMSNorm，固定随机初始化权重，非预训练大模型语义输出）。",
-    dModel,
-    dFF,
+    modelNote: "本地教学微型 Transformer：d_model=8、d_ff=16、固定词表和可编辑教学权重。矩阵 / Attention / 采样为真实浏览器端计算；生成文本不来自预训练大模型。",
+    dModel: D_MODEL,
+    dFF: D_FF,
     numHeads,
     dHead,
     inputText,
+    tokenization,
     tokens,
     embeddings,
     posEncodings,
     encodedInput,
-    W_Q,
-    W_K,
-    W_V,
+    W_Q: weights.W_Q,
+    W_K: weights.W_K,
+    W_V: weights.W_V,
+    W_O: weights.W_O,
+    W_gate: weights.W_gate,
+    W_up: weights.W_up,
+    W_down: weights.W_down,
     Q_full,
     K_full,
     V_full,
     heads,
     avgAttention,
     concatOutput,
+    attentionOutput,
+    residual1,
     norm1Output,
     ffnHidden,
     ffnOutput,
     finalHidden,
     candidates,
     sampledToken,
-    greedyToken: candidates[0],
-    durationMs: round(performance.now() - t0, 2),
+    greedyToken,
+    block,
+    activation,
+    durationMs: round(finishedAt - startedAt, 3),
   };
 }

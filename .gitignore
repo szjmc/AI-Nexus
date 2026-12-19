@@ -1,0 +1,13 @@
+node_modules/
+.pglite/
+.next/
+out/
+build/
+dist/
+coverage/
+*.tsbuildinfo
+.env*
+!.env.example
+.vercel/
+.tmp-check/
+.DS_Store

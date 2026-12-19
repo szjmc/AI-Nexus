@@ -1,0 +1,56 @@
+.nx-graph-flow .react-flow__controls {
+  overflow: hidden;
+  border: 1px solid var(--border-default);
+  border-radius: 0.5rem;
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--text-primary) 8%, transparent);
+}
+
+.nx-graph-flow .react-flow__controls button {
+  width: 28px;
+  height: 28px;
+  border-bottom: 1px solid var(--border-default);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.nx-graph-flow .react-flow__controls button:last-child { border-bottom: 0; }
+.nx-graph-flow .react-flow__controls button:hover { background: var(--bg-subtle); color: var(--text-primary); }
+.nx-graph-flow .react-flow__controls button svg { fill: currentColor; max-width: 12px; max-height: 12px; }
+
+.nx-graph-flow .react-flow__minimap {
+  overflow: hidden;
+  border: 1px solid var(--border-default);
+  border-radius: 0.5rem;
+  background: var(--bg-elevated);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--text-primary) 8%, transparent);
+}
+
+.nx-graph-flow .react-flow__minimap-mask { fill: color-mix(in srgb, var(--bg-canvas) 72%, transparent); }
+.nx-graph-flow .react-flow__node { font-family: var(--font-sans); transition: opacity 140ms ease; }
+.nx-graph-flow .react-flow__edge { transition: opacity 140ms ease; }
+.nx-graph-flow .react-flow__handle { z-index: 2; }
+
+.nx-graph-flow[data-selected-node]:not([data-selected-node=""]) .react-flow__node:not(.nx-graph-node--selected):not(.nx-graph-node--selected-related) { opacity: 0.58; }
+.nx-graph-flow[data-selected-node]:not([data-selected-node=""]) .react-flow__edge:not(.nx-graph-selected-related-edge) { opacity: 0.13 !important; }
+.nx-graph-flow[data-selected-node]:not([data-selected-node=""]) .react-flow__edge.nx-graph-selected-related-edge { opacity: 1 !important; }
+
+.nx-graph-flow[data-hovered-node]:not([data-hovered-node=""]) .react-flow__node { opacity: 0.2; }
+.nx-graph-flow[data-hovered-node]:not([data-hovered-node=""]) .react-flow__node.nx-graph-hover-active,
+.nx-graph-flow[data-hovered-node]:not([data-hovered-node=""]) .react-flow__node.nx-graph-hover-related { opacity: 1; }
+.nx-graph-flow[data-hovered-node]:not([data-hovered-node=""]) .react-flow__edge { opacity: 0.08 !important; }
+.nx-graph-flow[data-hovered-node]:not([data-hovered-node=""]) .react-flow__edge.nx-graph-hover-related-edge { opacity: 1 !important; }
+.nx-graph-flow[data-hovered-node]:not([data-hovered-node=""]) .nx-graph-edge-label { visibility: hidden !important; opacity: 0 !important; }
+.nx-graph-flow[data-hovered-node]:not([data-hovered-node=""]) .nx-graph-edge-label.nx-graph-hover-related-edge { visibility: visible !important; opacity: 1 !important; }
+.nx-graph-node-preview { color-scheme: light dark; }
+.nx-graph-reading-view button:focus-visible,
+.nx-graph-node-preview button:focus-visible,
+.nx-graph-node-preview a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.nx-graph-flow .react-flow__viewport-portal { z-index: 0; pointer-events: none; }
+.nx-graph-flow .react-flow__attribution { right: auto; bottom: 2px; left: 50%; z-index: 4; transform: translateX(-50%); padding: 1px 4px; font-size: 7px; opacity: 0.75; }
+.nx-knowledge-graph-workbench:fullscreen { width: 100vw; height: 100vh; background: var(--bg-canvas); }
+.nx-knowledge-graph-workbench:fullscreen .react-flow__minimap { right: 16px; bottom: 16px; }
+
+@media (max-width: 639px) {
+  .nx-graph-flow .react-flow__minimap { display: none; }
+  .nx-graph-flow .react-flow__controls { transform: scale(0.9); transform-origin: bottom left; }
+}

@@ -38,6 +38,11 @@ export interface InferenceConfig {
   outputLen: number;
   batchSize: number;
   blockSize: number; // tokens per PagedAttention block
+  /** Optional architecture overrides for KV-cache sensitivity experiments. */
+  numLayers?: number;
+  numHeads?: number;
+  numKvHeads?: number;
+  headDim?: number;
 }
 
 export interface BatchSlot {
@@ -58,6 +63,7 @@ export interface PagedBlock {
 export interface InferenceResult {
   model: ModelSpec;
   gpu: GpuSpec;
+  architecture: { numLayers: number; numHeads: number; numKvHeads: number; headDim: number };
   weightsGB: number;
   kvCacheGB: number;
   kvPerTokenKB: number;
@@ -101,12 +107,19 @@ function bytesPerWeight(p: QuantPrecision): number {
 export function runInferenceLab(config: InferenceConfig): InferenceResult {
   const model = FINETUNE_MODELS.find((m) => m.id === config.modelId) ?? FINETUNE_MODELS[0];
   const gpu = GPU_SPECS.find((g) => g.id === config.gpuId) ?? GPU_SPECS[2];
+  const architecture = {
+    numLayers: Math.max(1, Math.min(160, Math.floor(config.numLayers ?? model.layers))),
+    numHeads: Math.max(1, Math.min(128, Math.floor(config.numHeads ?? model.numHeads))),
+    numKvHeads: Math.max(1, Math.min(128, Math.floor(config.numKvHeads ?? model.numKvHeads))),
+    headDim: Math.max(16, Math.min(512, Math.floor(config.headDim ?? model.headDim))),
+  };
+  architecture.numKvHeads = Math.min(architecture.numKvHeads, architecture.numHeads);
   const totalSeq = config.promptLen + config.outputLen;
   const kvBytes = config.kvPrecision === "fp8" ? 1 : 2;
   const GB = 1024 ** 3;
 
   // KV cache per token: 2 (K,V) * layers * numKvHeads * headDim * bytes
-  const kvPerTokenBytes = 2 * model.layers * model.numKvHeads * model.headDim * kvBytes;
+  const kvPerTokenBytes = 2 * architecture.numLayers * architecture.numKvHeads * architecture.headDim * kvBytes;
   const kvPerTokenKB = Number((kvPerTokenBytes / 1024).toFixed(1));
   const kvCacheGB = Number(((kvPerTokenBytes * totalSeq * config.batchSize) / GB).toFixed(2));
   const weightsGB = Number(((model.paramsB * 1e9 * bytesPerWeight(config.precision)) / GB).toFixed(2));
@@ -124,20 +137,20 @@ export function runInferenceLab(config: InferenceConfig): InferenceResult {
     return { precision: p.toUpperCase(), weightsGB: w, totalGB: t, fits: t <= availableVramGB * 0.96 };
   });
 
-  const mhaKv = (2 * model.layers * model.numHeads * model.headDim * kvBytes * totalSeq * config.batchSize) / GB;
+  const mhaKv = (2 * architecture.numLayers * architecture.numHeads * architecture.headDim * kvBytes * totalSeq * config.batchSize) / GB;
   const attentionComparison = [
-    { kind: "MHA (传统多头)", kvHeads: model.numHeads, kvCacheGB: Number(mhaKv.toFixed(2)), savingPct: 0 },
+    { kind: "MHA (传统多头)", kvHeads: architecture.numHeads, kvCacheGB: Number(mhaKv.toFixed(2)), savingPct: 0 },
     {
-      kind: `GQA (当前模型 ${model.numKvHeads} KV头)`,
-      kvHeads: model.numKvHeads,
+      kind: `GQA (当前配置 ${architecture.numKvHeads} KV头)`,
+      kvHeads: architecture.numKvHeads,
       kvCacheGB,
       savingPct: Number(((1 - kvCacheGB / Math.max(mhaKv, 0.01)) * 100).toFixed(1)),
     },
     {
       kind: "MQA (单 KV 头)",
       kvHeads: 1,
-      kvCacheGB: Number((mhaKv / model.numHeads).toFixed(2)),
-      savingPct: Number(((1 - 1 / model.numHeads) * 100).toFixed(1)),
+      kvCacheGB: Number((mhaKv / architecture.numHeads).toFixed(2)),
+      savingPct: Number(((1 - 1 / architecture.numHeads) * 100).toFixed(1)),
     },
     {
       kind: "MLA (低秩潜在压缩 ~1/12 估算)",
@@ -277,6 +290,7 @@ SYSTEM "你是一个严谨的 AI 技术助手。"`,
   return {
     model,
     gpu,
+    architecture,
     weightsGB,
     kvCacheGB,
     kvPerTokenKB,

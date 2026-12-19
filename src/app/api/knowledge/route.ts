@@ -9,7 +9,7 @@ import {
   knowledgeChunks,
   masteryRecords,
 } from "@/db/schema";
-import { eq, asc, desc } from "drizzle-orm";
+import { eq, asc, desc, sql } from "drizzle-orm";
 import { getActiveOrDemoUser, getCurrentUser, isAdminOrEditor, recordAudit } from "@/lib/auth";
 import { slugify } from "@/lib/utils";
 import { computeTextEmbedding } from "@/lib/search-utils";
@@ -53,6 +53,10 @@ export async function GET(req: Request) {
           viewCount: knowledgeNodes.viewCount,
           currentVersion: knowledgeNodes.currentVersion,
           updatedAt: knowledgeNodes.updatedAt,
+          visualizationType: sql<string>`${knowledgeNodes.contentJson}->'visualization'->>'widgetType'`,
+          coreDefinition: sql<string>`${knowledgeNodes.contentJson}->'basics'->>'what'`,
+          architecturePreview: sql<string>`${knowledgeNodes.contentJson}->'principle'->>'architecture'`,
+          formulaPreview: sql<string | null>`${knowledgeNodes.contentJson}->'principle'->'formulas'->0->>'latex'`,
           domainSlug: knowledgeDomains.slug,
           domainName: knowledgeDomains.name,
           domainColor: knowledgeDomains.color,

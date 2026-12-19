@@ -72,11 +72,18 @@ export function AuthModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-[85] flex items-center justify-center bg-black/40 px-4" onClick={() => setAuthOpen(false)}>
-      <div className="w-full max-w-md rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-6 shadow-md" onClick={(e) => e.stopPropagation()}>
+    <div className="nx-backdrop fixed inset-0 z-[85] flex items-center justify-center px-4" onClick={() => setAuthOpen(false)}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={tab === "login" ? "账号登录" : "注册新账号"}
+        onKeyDown={(event) => { if (event.key === "Escape") setAuthOpen(false); }}
+        className="nx-overlay w-full max-w-md p-6 shadow-md"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between mb-5">
           <BrandLogo />
-          <button type="button" onClick={() => setAuthOpen(false)} className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)]">
+          <button type="button" onClick={() => setAuthOpen(false)} aria-label="关闭登录窗口" className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)]">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -105,6 +112,7 @@ export function AuthModal() {
                 <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">邮箱或用户名</label>
                 <input
                   required
+                  autoFocus
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder="demo@ainexus.dev"
@@ -130,6 +138,7 @@ export function AuthModal() {
                 <input
                   required
                   type="email"
+                  autoFocus
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@company.com"
@@ -172,7 +181,7 @@ export function AuthModal() {
             </>
           )}
 
-          {error && <p className="rounded-md border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">{error}</p>}
+          {error && <p role="alert" className="nx-state-error rounded-md border px-3 py-1.5 text-xs">{error}</p>}
 
           <button
             type="submit"

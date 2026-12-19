@@ -86,7 +86,7 @@ export default function ProjectDetailPage() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 text-xs">
-              <span className="rounded bg-slate-900 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-white dark:bg-slate-200 dark:text-slate-900">{p.code}</span>
+              <span className="nx-code-badge rounded px-2 py-0.5 font-mono text-[10.5px] font-semibold">{p.code}</span>
               <span className="text-[var(--text-muted)]">{p.industry}</span>
               <span className={`rounded border px-1.5 py-0 text-[10.5px] ${(DIFFICULTY_META[p.difficulty] ?? DIFFICULTY_META.advanced).bg} ${(DIFFICULTY_META[p.difficulty] ?? DIFFICULTY_META.advanced).color}`}>
                 {(DIFFICULTY_META[p.difficulty] ?? DIFFICULTY_META.advanced).label}
@@ -96,7 +96,7 @@ export default function ProjectDetailPage() {
             <p className="mt-1 text-sm text-[var(--text-secondary)] max-w-3xl">{p.summary}</p>
           </div>
           <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-4 py-2.5 text-right min-w-[150px]">
-            <div className="font-mono text-lg font-bold text-emerald-600 dark:text-emerald-400">{pct}%</div>
+            <div className="font-mono text-lg font-bold text-[var(--success)]">{pct}%</div>
             <div className="text-[11px] text-[var(--text-muted)]">{doneCount} / {tasks.length} 阶段任务完成</div>
           </div>
         </div>
@@ -106,13 +106,13 @@ export default function ProjectDetailPage() {
             <div key={m.label} className="rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2.5">
               <div className="flex items-center justify-between text-[10px]">
                 <span className="text-[var(--text-muted)]">{m.label}</span>
-                <span className={`rounded px-1 ${m.kind === "预期目标" ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300" : "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"}`}>{m.kind}</span>
+                <span className={`rounded px-1 ${m.kind === "预期目标" ? "nx-state-info" : "nx-state-warning"}`}>{m.kind}</span>
               </div>
               <div className="mt-1 font-mono text-sm font-bold text-[var(--text-primary)]">{m.value}</div>
             </div>
           ))}
         </div>
-        <p className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]"><Info className="h-3.5 w-3.5 text-amber-500 shrink-0" /> {p.metricsDisclaimer}</p>
+        <p className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]"><Info className="h-3.5 w-3.5 text-[var(--warning)] shrink-0" /> {p.metricsDisclaimer}</p>
       </header>
 
       <div className="flex flex-wrap gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 text-xs">
@@ -138,7 +138,7 @@ export default function ProjectDetailPage() {
             <div className="rounded-lg border border-[var(--border-default)] p-4 space-y-2">
               <h2 className="text-sm font-bold">PRD 核心目标与非目标</h2>
               <ul className="list-disc ml-4 space-y-1 text-[var(--text-secondary)]">{s.prdGoals.map((g, i) => <li key={i}>{g}</li>)}</ul>
-              <p className="pt-1 text-rose-600 dark:text-rose-400 font-medium">非目标（边界）：{s.prdNonGoals.join(" ")}</p>
+              <p className="nx-text-error pt-1 font-medium">非目标（边界）：{s.prdNonGoals.join(" ")}</p>
             </div>
           </div>
 
@@ -200,7 +200,7 @@ export default function ProjectDetailPage() {
                 </thead>
                 <tbody className="divide-y divide-[var(--border-default)]">
                   {s.apis.map((a) => (
-                    <tr key={a.path}><td className="p-2.5 font-mono text-[11px]"><span className="font-bold text-emerald-600">{a.method}</span> {a.path}</td><td className="p-2.5 text-[var(--text-secondary)]">{a.desc}</td><td className="p-2.5 text-[var(--text-muted)]">{a.auth}</td></tr>
+                    <tr key={a.path}><td className="p-2.5 font-mono text-[11px]"><span className="font-bold text-[var(--success)]">{a.method}</span> {a.path}</td><td className="p-2.5 text-[var(--text-secondary)]">{a.desc}</td><td className="p-2.5 text-[var(--text-muted)]">{a.auth}</td></tr>
                   ))}
                 </tbody>
               </table>
@@ -234,7 +234,7 @@ export default function ProjectDetailPage() {
               </thead>
               <tbody className="divide-y divide-[var(--border-default)]">
                 {s.troubleshooting.map((ts, i) => (
-                  <tr key={i}><td className="p-3 font-medium inline-flex items-center gap-1"><AlertTriangle className="h-3.5 w-3.5 text-amber-500 shrink-0" /> {ts.symptom}</td><td className="p-3 text-[var(--text-secondary)]">{ts.rootCause}</td><td className="p-3 text-[var(--text-secondary)]">{ts.resolution}</td></tr>
+                  <tr key={i}><td className="p-3 font-medium inline-flex items-center gap-1"><AlertTriangle className="h-3.5 w-3.5 text-[var(--warning)] shrink-0" /> {ts.symptom}</td><td className="p-3 text-[var(--text-secondary)]">{ts.rootCause}</td><td className="p-3 text-[var(--text-secondary)]">{ts.resolution}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -256,11 +256,11 @@ export default function ProjectDetailPage() {
 
       {tab === "tasks" && (
         <div className="space-y-2.5">
-          {data.isDemoPreview && <p className="text-xs text-amber-700 dark:text-amber-400">当前为演示预览，登录后点击任务即可切换并持久化您的个人进度。</p>}
+          {data.isDemoPreview && <p className="nx-text-warning text-xs">当前为演示预览，登录后点击任务即可切换并持久化您的个人进度。</p>}
           {tasks.map((t) => (
             <div key={t.id} className="flex items-start justify-between gap-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-4 text-xs">
               <button type="button" onClick={() => cycleTask(t)} className="flex items-start gap-3 text-left flex-1 min-w-0">
-                {t.status === "done" ? <CheckCircle2 className="h-5 w-5 text-emerald-500 shrink-0 mt-0.5" /> : t.status === "in_progress" ? <Clock className="h-5 w-5 text-amber-500 shrink-0 mt-0.5" /> : <Circle className="h-5 w-5 text-[var(--border-strong)] shrink-0 mt-0.5" />}
+                {t.status === "done" ? <CheckCircle2 className="h-5 w-5 text-[var(--success)] shrink-0 mt-0.5" /> : t.status === "in_progress" ? <Clock className="h-5 w-5 text-[var(--warning)] shrink-0 mt-0.5" /> : <Circle className="h-5 w-5 text-[var(--border-strong)] shrink-0 mt-0.5" />}
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0 text-[10px] font-medium text-[var(--text-muted)]">{t.phase}</span>

@@ -74,9 +74,33 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   }, [toast]);
 
   useEffect(() => {
-    refreshUser();
-    const isDark = document.documentElement.classList.contains("dark");
-    setTheme(isDark ? "dark" : "light");
+    const refreshTimer = window.setTimeout(() => { void refreshUser(); }, 0);
+    const root = document.documentElement;
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const syncTheme = () => {
+      let saved: string | null = null;
+      try {
+        saved = localStorage.getItem("ai-nexus-theme");
+      } catch {
+        // Storage can be disabled; in that case keep following the OS preference.
+      }
+      const next: "light" | "dark" = saved === "light" || saved === "dark"
+        ? saved
+        : media.matches ? "dark" : "light";
+      root.classList.toggle("dark", next === "dark");
+      root.dataset.theme = next;
+      setTheme(next);
+    };
+    syncTheme();
+    const onSystemThemeChange = () => {
+      try {
+        if (localStorage.getItem("ai-nexus-theme")) return;
+      } catch {
+        // Fall through to sync with the system preference.
+      }
+      syncTheme();
+    };
+    media.addEventListener("change", onSystemThemeChange);
 
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -85,17 +109,23 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(refreshTimer);
+      media.removeEventListener("change", onSystemThemeChange);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [refreshUser]);
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => {
       const next = prev === "light" ? "dark" : "light";
-      document.documentElement.classList.toggle("dark", next === "dark");
+      const root = document.documentElement;
+      root.classList.toggle("dark", next === "dark");
+      root.dataset.theme = next;
       try {
         localStorage.setItem("ai-nexus-theme", next);
       } catch {
-        // ignore
+        // The in-memory choice still applies for this session.
       }
       return next;
     });
@@ -139,12 +169,12 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`pointer-events-auto rounded-lg border px-3.5 py-2 text-xs font-medium shadow-sm transition-all ${
+            className={`pointer-events-auto rounded-md border px-3.5 py-2 text-xs font-medium shadow-sm transition-all ${
               t.tone === "success"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                ? "border-[color-mix(in_srgb,var(--success)_28%,transparent)] bg-[var(--success-soft)] text-[var(--success)]"
                 : t.tone === "error"
-                ? "border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200"
-                : "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+                ? "border-[color-mix(in_srgb,var(--danger)_28%,transparent)] bg-[var(--danger-soft)] text-[var(--danger)]"
+                : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--foreground)]"
             }`}
           >
             {t.msg}
