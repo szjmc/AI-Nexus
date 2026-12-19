@@ -29,30 +29,48 @@ export function GlobalSearchModal() {
 
   useEffect(() => {
     if (searchOpen) {
-      setTimeout(() => inputRef.current?.focus(), 30);
-    } else {
+      const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 30);
+      return () => window.clearTimeout(focusTimer);
+    }
+    const resetTimer = window.setTimeout(() => {
       setQuery("");
       setActiveIdx(0);
-    }
+    }, 0);
+    return () => window.clearTimeout(resetTimer);
   }, [searchOpen]);
 
   useEffect(() => {
     if (!searchOpen) return;
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(query)}&limit=14`);
-        if (res.ok) {
-          const data = await res.json();
-          setResults(data.results || []);
-          setExpandedTerms(data.expandedTerms || []);
+        const res = await fetch(`/api/search?q=${encodeURIComponent(query)}&limit=14`, { signal: controller.signal });
+        if (!res.ok) {
+          setResults([]);
+          setExpandedTerms([]);
+          setActiveIdx(0);
+          return;
+        }
+        const data = await res.json();
+        if (controller.signal.aborted) return;
+        setResults(data.results || []);
+        setExpandedTerms(data.expandedTerms || []);
+        setActiveIdx(0);
+      } catch {
+        if (!controller.signal.aborted) {
+          setResults([]);
+          setExpandedTerms([]);
           setActiveIdx(0);
         }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }, query ? 160 : 0);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [query, searchOpen]);
 
   if (!searchOpen) return null;
@@ -60,6 +78,14 @@ export function GlobalSearchModal() {
   const go = (route: string) => {
     setSearchOpen(false);
     router.push(route);
+  };
+
+  const updateQuery = (nextQuery: string) => {
+    setQuery(nextQuery);
+    setResults([]);
+    setExpandedTerms([]);
+    setActiveIdx(0);
+    setLoading(true);
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -77,17 +103,20 @@ export function GlobalSearchModal() {
   };
 
   const typeIcon = (t: string) => {
-    if (t === "project") return <FolderKanban className="h-4 w-4 text-amber-500" />;
-    if (t === "compare") return <Scale className="h-4 w-4 text-violet-500" />;
-    if (t === "code") return <Code2 className="h-4 w-4 text-emerald-500" />;
-    if (t === "path") return <Compass className="h-4 w-4 text-sky-500" />;
+    if (t === "project") return <FolderKanban className="h-4 w-4 text-[var(--status-advanced)]" />;
+    if (t === "compare") return <Scale className="h-4 w-4 text-[var(--mastery-teachable)]" />;
+    if (t === "code") return <Code2 className="h-4 w-4 text-[var(--success)]" />;
+    if (t === "path") return <Compass className="h-4 w-4 text-[var(--chart-4)]" />;
     return <BookOpen className="h-4 w-4 text-[var(--accent)]" />;
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/35 px-4 pt-[9vh]" onClick={() => setSearchOpen(false)}>
+    <div className="nx-backdrop fixed inset-0 z-[80] flex items-start justify-center px-4 pt-[9vh]" onClick={() => setSearchOpen(false)}>
       <div
-        className="w-full max-w-2xl overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-md"
+        role="dialog"
+        aria-modal="true"
+        aria-label="全局知识搜索"
+        className="nx-overlay w-full max-w-2xl overflow-hidden shadow-md"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={onKeyDown}
       >
@@ -96,16 +125,19 @@ export function GlobalSearchModal() {
           <input
             ref={inputRef}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => updateQuery(e.target.value)}
             placeholder="搜索知识点、英文缩写（GQA / RRF / MCP）、项目实战、选型对比..."
+            aria-label="搜索 AI Nexus 知识库"
+            aria-controls="global-search-results"
+            aria-activedescendant={results[activeIdx] ? `search-option-${activeIdx}` : undefined}
             className="w-full bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
           {query && (
-            <button type="button" onClick={() => setQuery("")} className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+            <button type="button" onClick={() => updateQuery("")} className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]">
               清空
             </button>
           )}
-          <button type="button" onClick={() => setSearchOpen(false)} className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)]">
+          <button type="button" onClick={() => setSearchOpen(false)} aria-label="关闭搜索" className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)]">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -117,7 +149,7 @@ export function GlobalSearchModal() {
               <button
                 key={hq}
                 type="button"
-                onClick={() => setQuery(hq)}
+                onClick={() => updateQuery(hq)}
                 className="rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent-text)]"
               >
                 {hq}
@@ -135,7 +167,7 @@ export function GlobalSearchModal() {
           </div>
         )}
 
-        <div className="max-h-[56vh] overflow-y-auto p-2">
+        <div id="global-search-results" role="listbox" aria-label="搜索结果" className="max-h-[56vh] overflow-y-auto p-2">
           {results.length === 0 && !loading ? (
             <div className="py-10 text-center text-xs text-[var(--text-muted)]">
               未找到匹配「{query}」的内容，试试输入核心英文术语或中文关键词。
@@ -144,6 +176,9 @@ export function GlobalSearchModal() {
             results.map((hit, idx) => (
               <button
                 key={`${hit.type}-${hit.route}-${idx}`}
+                id={`search-option-${idx}`}
+                role="option"
+                aria-selected={idx === activeIdx}
                 type="button"
                 onClick={() => go(hit.route)}
                 onMouseEnter={() => setActiveIdx(idx)}

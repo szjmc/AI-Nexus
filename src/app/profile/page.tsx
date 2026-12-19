@@ -20,6 +20,7 @@ interface ProfilePayload {
 export default function ProfilePage() {
   const { user, setAuthOpen, refreshUser, setAssistantContext, toast } = useApp();
   const [data, setData] = useState<ProfilePayload | null>(null);
+  const [loadStatus, setLoadStatus] = useState<"loading" | "loaded" | "error">("loading");
   const [tab, setTab] = useState<"mastery" | "notes" | "bookmarks" | "models" | "runs">("mastery");
 
   // Note form
@@ -38,13 +39,22 @@ export default function ProfilePage() {
 
   const load = useCallback(() => {
     fetch("/api/profile", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((d: ProfilePayload) => {
+      .then(async (r) => {
+        const payload = await r.json();
+        if (!r.ok) throw new Error(payload.error || "加载个人中心失败");
+        return payload as ProfilePayload;
+      })
+      .then((d) => {
         setData(d);
+        setLoadStatus("loaded");
         if (d.user) {
           setTargetRole(d.user.targetRole || "AI 应用开发工程师");
           setDailyGoal(d.user.dailyGoalMinutes || 45);
         }
+      })
+      .catch(() => {
+        setData(null);
+        setLoadStatus("error");
       });
   }, []);
 
@@ -94,7 +104,17 @@ export default function ProfilePage() {
     if (res.ok) { toast("学习目标已更新", "success"); refreshUser(); load(); }
   };
 
-  if (!data?.user) return <div className="p-12 text-center text-xs text-[var(--text-muted)]">正在加载个人学习中心...</div>;
+  if (loadStatus === "loading") return <div className="p-12 text-center text-xs text-[var(--text-muted)]" role="status">正在加载个人学习中心...</div>;
+  if (loadStatus === "error") {
+    return (
+      <div className="nx-state-warning mx-auto mt-10 max-w-lg rounded-lg border p-5 text-center text-sm" role="alert">
+        <p className="font-semibold">个人学习中心暂时无法连接数据服务。</p>
+        <p className="mt-2 text-xs opacity-80">请确认数据库已启动后重试；其他无需数据库的实验室页面仍可继续使用。</p>
+        <button type="button" onClick={() => { setLoadStatus("loading"); load(); }} className="mt-4 rounded-md bg-[var(--accent)] px-4 py-2 text-xs font-medium text-white">重新加载</button>
+      </div>
+    );
+  }
+  if (!data?.user) return <div className="p-12 text-center text-xs text-[var(--text-muted)]">请登录以查看个人学习中心。</div>;
   const u = data.user;
 
   return (
@@ -108,7 +128,7 @@ export default function ProfilePage() {
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-bold text-[var(--text-primary)]">{u.displayName}</h1>
               <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--accent-text)]">{u.roleName}</span>
-              {data.isDemoPreview && <span className="rounded bg-amber-100 px-2 py-0.5 text-[10.5px] text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">演示预览（登录可编辑）</span>}
+              {data.isDemoPreview && <span className="nx-state-warning rounded px-2 py-0.5 text-[10.5px]">演示预览（登录可编辑）</span>}
             </div>
             <p className="text-xs text-[var(--text-muted)]">{u.email} · {u.bio || "持续精进 AI 算法与系统架构"}</p>
           </div>
@@ -183,7 +203,7 @@ export default function ProfilePage() {
               <div key={n.id} className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-4 space-y-1.5">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-sm">{n.title}</span>
-                  {!data.isDemoPreview && <button type="button" onClick={() => deleteNote(n.id)} className="text-rose-500 hover:opacity-75"><Trash2 className="h-3.5 w-3.5" /></button>}
+                  {!data.isDemoPreview && <button type="button" onClick={() => deleteNote(n.id)} className="nx-text-error hover:opacity-75"><Trash2 className="h-3.5 w-3.5" /></button>}
                 </div>
                 <p className="whitespace-pre-wrap leading-relaxed text-[var(--text-secondary)]">{n.content}</p>
                 <div className="text-[10.5px] text-[var(--text-muted)]">{n.nodeTitle ? `关联：${n.nodeTitle} · ` : ""}{formatRelativeDate(n.updatedAt)}</div>
@@ -223,7 +243,7 @@ export default function ProfilePage() {
         <div className="grid gap-4 lg:grid-cols-12 text-xs">
           <div className="lg:col-span-5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-2.5">
             <h2 className="flex items-center gap-1.5 font-bold"><KeyRound className="h-4 w-4 text-[var(--accent)]" /> 添加 OpenAI 兼容模型（可选）</h2>
-            <p className="text-[11px] text-[var(--text-muted)] flex items-center gap-1"><ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" /> API Key 仅在服务端以 AES-256-GCM 加密存储，列表仅展示掩码。</p>
+            <p className="text-[11px] text-[var(--text-muted)] flex items-center gap-1"><ShieldCheck className="h-3.5 w-3.5 text-[var(--success)] shrink-0" /> API Key 仅在服务端以 AES-256-GCM 加密存储，列表仅展示掩码。</p>
             <input value={mcName} onChange={(e) => setMcName(e.target.value)} placeholder="配置名称" className="w-full rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1.5" />
             <input value={mcUrl} onChange={(e) => setMcUrl(e.target.value)} placeholder="https://api.openai.com/v1" className="w-full rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono" />
             <input value={mcModel} onChange={(e) => setMcModel(e.target.value)} placeholder="模型名（如 gpt-4o-mini / deepseek-chat）" className="w-full rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono" />
@@ -234,10 +254,10 @@ export default function ProfilePage() {
             {data.modelConfigs.map((c) => (
               <div key={c.id} className="flex items-center justify-between rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3.5">
                 <div>
-                  <div className="font-bold">{c.name} {c.isDefault && <span className="ml-1 rounded bg-emerald-100 px-1.5 py-0 text-[10px] text-emerald-700">默认</span>}</div>
+                  <div className="font-bold">{c.name} {c.isDefault && <span className="nx-state-success ml-1 rounded px-1.5 py-0 text-[10px]">默认</span>}</div>
                   <div className="font-mono text-[11px] text-[var(--text-muted)]">{c.modelName} · {c.baseUrl} · Key: {c.maskedKey}</div>
                 </div>
-                <button type="button" onClick={async () => { await fetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "delete_model_config", id: c.id }) }); load(); }} className="text-rose-500"><Trash2 className="h-4 w-4" /></button>
+                <button type="button" onClick={async () => { await fetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "delete_model_config", id: c.id }) }); load(); }} className="nx-text-error"><Trash2 className="h-4 w-4" /></button>
               </div>
             ))}
             {data.modelConfigs.length === 0 && <p className="py-10 text-center text-[var(--text-muted)]">未配置外部模型时，AI 学习助手将自动使用站内知识库 RAG 检索合成模式。</p>}

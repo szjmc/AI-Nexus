@@ -81,9 +81,9 @@ export function RichMarkdown({ content, className = "" }: { content: string; cla
         const lang = nl > 0 ? inner.slice(0, nl).trim() : "code";
         const code = nl > 0 ? inner.slice(nl + 1) : inner;
         out.push(
-          <div key={`code-${sIdx}`} className="my-3 overflow-hidden rounded-md border border-[var(--border-strong)] bg-[#0d1421]">
-            <div className="border-b border-slate-800 px-3 py-1 font-mono text-[11px] text-slate-400 uppercase">{lang}</div>
-            <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed text-slate-100">
+          <div key={`code-${sIdx}`} className="my-3 overflow-hidden rounded-md border border-[var(--border-default)] bg-[var(--code-background)]">
+            <div className="border-b border-[var(--border-default)] bg-[var(--code-header)] px-3 py-1 font-mono text-[11px] text-[var(--text-muted)] uppercase">{lang}</div>
+            <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed text-[var(--code-foreground)]">
               <code>{code.trimEnd()}</code>
             </pre>
           </div>

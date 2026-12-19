@@ -11,30 +11,38 @@ export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const slug = searchParams.get("experiment");
+    const runIdParam = searchParams.get("id");
     const limit = Math.min(30, Math.max(1, Number(searchParams.get("limit") || 15)));
 
-    const rows = slug
-      ? await db
-          .select({
-            run: experimentRuns,
-            experimentSlug: experiments.slug,
-            experimentName: experiments.name,
-          })
-          .from(experimentRuns)
-          .innerJoin(experiments, eq(experimentRuns.experimentId, experiments.id))
-          .where(eq(experiments.slug, slug))
-          .orderBy(desc(experimentRuns.createdAt))
-          .limit(limit)
-      : await db
-          .select({
-            run: experimentRuns,
-            experimentSlug: experiments.slug,
-            experimentName: experiments.name,
-          })
-          .from(experimentRuns)
-          .innerJoin(experiments, eq(experimentRuns.experimentId, experiments.id))
-          .orderBy(desc(experimentRuns.createdAt))
-          .limit(limit);
+    const user = await getCurrentUser();
+    if (!user) return runIdParam ? NextResponse.json({ error: "请登录后恢复实验记录" }, { status: 401 }) : NextResponse.json({ runs: [] });
+
+    if (runIdParam) {
+      const runId = Number(runIdParam);
+      if (!Number.isSafeInteger(runId) || runId < 1) return NextResponse.json({ error: "实验记录 ID 无效" }, { status: 400 });
+      const row = (await db
+        .select({ run: experimentRuns, experimentSlug: experiments.slug, experimentName: experiments.name })
+        .from(experimentRuns)
+        .innerJoin(experiments, eq(experimentRuns.experimentId, experiments.id))
+        .where(and(eq(experimentRuns.id, runId), eq(experimentRuns.userId, user.id)))
+        .limit(1))[0];
+      if (!row) return NextResponse.json({ error: "未找到该账户下的实验记录" }, { status: 404 });
+      return NextResponse.json({ run: { ...row.run, experimentSlug: row.experimentSlug, experimentName: row.experimentName } });
+    }
+
+    const filters = [eq(experimentRuns.userId, user.id)];
+    if (slug) filters.push(eq(experiments.slug, slug));
+    const rows = await db
+      .select({
+        run: experimentRuns,
+        experimentSlug: experiments.slug,
+        experimentName: experiments.name,
+      })
+      .from(experimentRuns)
+      .innerJoin(experiments, eq(experimentRuns.experimentId, experiments.id))
+      .where(and(...filters))
+      .orderBy(desc(experimentRuns.createdAt))
+      .limit(limit);
 
     return NextResponse.json({
       runs: rows.map((r) => ({ ...r.run, experimentSlug: r.experimentSlug, experimentName: r.experimentName })),

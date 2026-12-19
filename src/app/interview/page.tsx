@@ -104,7 +104,8 @@ export default function InterviewPage() {
           <span className="rounded border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 font-mono">
             本次作答 {correctCount}/{answeredCount}
           </span>
-          <select value={domain} onChange={(e) => setDomain(e.target.value)} className="rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1.5">
+          <label htmlFor="interview-domain-filter" className="sr-only">按领域筛选面试题</label>
+          <select id="interview-domain-filter" value={domain} onChange={(e) => setDomain(e.target.value)} className="rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1.5">
             <option value="">全部领域</option>
             {domains.map((d) => <option key={d} value={d}>{d.toUpperCase()}</option>)}
           </select>
@@ -117,7 +118,7 @@ export default function InterviewPage() {
           { id: "open", label: `模拟面试 · 开放追问 (${questions.filter((q) => q.questionType === "open").length})` },
           { id: "wrong", label: `错题本 (${wrongIds.size})` },
         ].map((t) => (
-          <button key={t.id} type="button" onClick={() => setMode(t.id as typeof mode)} className={`rounded-md px-3.5 py-2 font-medium ${mode === t.id ? "bg-[var(--accent)] text-white" : "text-[var(--text-secondary)]"}`}>
+          <button key={t.id} type="button" aria-pressed={mode === t.id} onClick={() => setMode(t.id as typeof mode)} className={`rounded-md px-3.5 py-2 font-medium ${mode === t.id ? "bg-[var(--accent)] text-white" : "text-[var(--text-secondary)]"}`}>
             {t.label}
           </button>
         ))}
@@ -138,7 +139,7 @@ export default function InterviewPage() {
                   {q.nodeSlug && <Link href={`/knowledge/${q.nodeSlug}`} className="text-[11px] text-[var(--accent-text)] hover:underline">→ 复习《{q.nodeTitle}》</Link>}
                 </div>
                 {mode === "wrong" && (
-                  <button type="button" onClick={() => removeWrong(q.id)} className="inline-flex items-center gap-1 text-[11px] text-rose-500 hover:underline">
+                  <button type="button" onClick={() => removeWrong(q.id)} className="nx-text-error inline-flex items-center gap-1 text-[11px] hover:underline">
                     <Trash2 className="h-3 w-3" /> 移出错题本
                   </button>
                 )}
@@ -163,9 +164,9 @@ export default function InterviewPage() {
                         }}
                         className={`rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
                           isRight
-                            ? "border-emerald-500 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200"
+                            ? "nx-state-success"
                             : isWrongPick
-                            ? "border-rose-500 bg-rose-50 text-rose-900 dark:bg-rose-950/50 dark:text-rose-200"
+                            ? "nx-state-error"
                             : picked
                             ? "border-[var(--accent)] bg-[var(--accent-soft)]"
                             : "border-[var(--border-default)] hover:border-[var(--accent)]"
@@ -178,7 +179,9 @@ export default function InterviewPage() {
                 </div>
               ) : (
                 <div className="space-y-2">
+                  <label htmlFor={`interview-answer-${q.id}`} className="sr-only">回答面试题：{q.prompt}</label>
                   <textarea
+                    id={`interview-answer-${q.id}`}
                     rows={3}
                     value={answers[q.id] || ""}
                     onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })}
@@ -204,9 +207,9 @@ export default function InterviewPage() {
               )}
 
               {r && (
-                <div className={`rounded-lg border p-3 ${r.isCorrect ? "border-emerald-300 bg-emerald-50/60 dark:border-emerald-800 dark:bg-emerald-950/30" : "border-rose-300 bg-rose-50/60 dark:border-rose-800 dark:bg-rose-950/30"}`}>
+                <div className={`rounded-lg border p-3 ${r.isCorrect ? "nx-state-success" : "nx-state-error"}`}>
                   <div className="flex items-center gap-1.5 font-semibold mb-1">
-                    {r.isCorrect ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <XCircle className="h-4 w-4 text-rose-600" />}
+                    {r.isCorrect ? <CheckCircle2 className="h-4 w-4 text-[var(--success)]" /> : <XCircle className="h-4 w-4 text-[var(--danger)]" />}
                     <span>{r.isCorrect ? `通过 · ${r.score} 分` : `待加强 · ${r.score} 分`}</span>
                   </div>
                   <p className="text-[var(--text-secondary)] leading-relaxed">{r.feedback}</p>
@@ -217,7 +220,7 @@ export default function InterviewPage() {
                 <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-3.5 space-y-2.5">
                   <div><strong className="text-[var(--text-primary)]">标准回答：</strong><p className="mt-0.5 text-[var(--text-secondary)] leading-relaxed">{q.standardAnswer}</p></div>
                   {q.scoringRubric.length > 0 && (
-                    <div><strong className="text-emerald-700 dark:text-emerald-400">评分依据：</strong><ul className="list-disc ml-4 text-[var(--text-secondary)]">{q.scoringRubric.map((sr, i) => <li key={i}>{sr}</li>)}</ul></div>
+                    <div><strong className="text-[var(--success)]">评分依据：</strong><ul className="list-disc ml-4 text-[var(--text-secondary)]">{q.scoringRubric.map((sr, i) => <li key={i}>{sr}</li>)}</ul></div>
                   )}
                   {q.followUpsJson.map((fu, i) => (
                     <div key={i} className="rounded bg-[var(--bg-canvas)] border border-[var(--border-default)] p-2.5">

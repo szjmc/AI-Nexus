@@ -37,15 +37,15 @@ export function BrandLogo({ compact = false }: { compact?: boolean }) {
     <span className="inline-flex items-center gap-2 shrink-0 select-none">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="shrink-0">
         <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="var(--accent)" />
-        <path d="M7.5 16.5L12 7.5L16.5 16.5" stroke="white" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx="12" cy="7.5" r="1.6" fill="white" />
-        <circle cx="7.5" cy="16.5" r="1.6" fill="#dbe7f7" />
-        <circle cx="16.5" cy="16.5" r="1.6" fill="#dbe7f7" />
-        <path d="M9.4 13.4H14.6" stroke="#eef3fb" strokeWidth="1.5" strokeLinecap="round" />
+        <path d="M7.5 16.5L12 7.5L16.5 16.5" stroke="var(--accent-foreground)" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="12" cy="7.5" r="1.6" fill="var(--accent-foreground)" />
+        <circle cx="7.5" cy="16.5" r="1.6" fill="var(--accent-foreground)" />
+        <circle cx="16.5" cy="16.5" r="1.6" fill="var(--accent-foreground)" />
+        <path d="M9.4 13.4H14.6" stroke="var(--accent-foreground)" strokeWidth="1.5" strokeLinecap="round" />
       </svg>
       {!compact && (
         <span className="font-semibold tracking-tight text-[14.5px] text-[var(--text-primary)] whitespace-nowrap">
-          AI <span className="text-[var(--accent)]">Nexus</span>
+          AI <span className="text-[var(--accent-text)]">Nexus</span>
         </span>
       )}
     </span>
@@ -66,7 +66,7 @@ export function TopNav() {
       <div className="mx-auto flex h-full max-w-[1600px] items-center justify-between gap-3 px-4 lg:px-6">
         {/* LEFT */}
         <div className="flex items-center gap-4 min-w-0">
-          <Link href="/" className="shrink-0 focus:outline-none" aria-label="AI Nexus 首页">
+          <Link href="/" className="shrink-0" aria-label="AI Nexus 首页">
             <BrandLogo />
           </Link>
           <Link
@@ -90,6 +90,7 @@ export function TopNav() {
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={active ? "page" : undefined}
                 className={cn(
                   "whitespace-nowrap shrink-0 rounded-md px-2.5 py-1.5 text-[12.5px] font-medium transition-colors",
                   active ? "bg-[var(--accent-soft)] text-[var(--accent-text)]" : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
@@ -104,6 +105,7 @@ export function TopNav() {
             <button
               type="button"
               onClick={() => setMoreOpen((v) => !v)}
+              aria-expanded={moreOpen}
               className={cn(
                 "inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1.5 text-[12.5px] font-medium transition-colors",
                 moreOpen
@@ -140,10 +142,11 @@ export function TopNav() {
             type="button"
             onClick={() => setSearchOpen(true)}
             className="inline-flex items-center gap-2 rounded-md border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-xs text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition-colors"
-            title="全局搜索 (Ctrl/Cmd + K)"
+            title="搜索 ⌘K (Ctrl/Cmd + K)"
+            aria-label="搜索 ⌘K"
           >
             <Search className="h-3.5 w-3.5 shrink-0" />
-            <span className="hidden md:inline">搜索</span>
+            <span>搜索</span>
             <kbd className="hidden lg:inline rounded border border-[var(--border-default)] bg-[var(--bg-surface)] px-1 font-mono text-[10px]">⌘K</kbd>
           </button>
 
@@ -156,7 +159,10 @@ export function TopNav() {
                 ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
                 : "border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
             )}
-            title="AI 智能学习助手"
+            title="AI 助手"
+            aria-label="AI 助手"
+            aria-expanded={assistantOpen}
+            aria-controls={assistantOpen ? "assistant-drawer" : undefined}
           >
             <Bot className="h-3.5 w-3.5 shrink-0" />
             <span className="hidden md:inline">AI 助手</span>
@@ -166,10 +172,12 @@ export function TopNav() {
             type="button"
             onClick={toggleTheme}
             className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition-colors"
-            aria-label="切换深浅色主题"
-            title={theme === "light" ? "切换深色模式" : "切换浅色模式"}
+            aria-label={theme === "light" ? "切换到深色主题" : "切换到浅色主题"}
+            aria-pressed={theme === "dark"}
+            title={theme === "light" ? "深色主题" : "浅色主题"}
           >
             {theme === "light" ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+            <span className="sr-only">{theme === "light" ? "切换到深色主题" : "切换到浅色主题"}</span>
           </button>
 
           {user ? (
@@ -177,6 +185,7 @@ export function TopNav() {
               <button
                 type="button"
                 onClick={() => setMenuOpen((v) => !v)}
+                aria-expanded={menuOpen}
                 className="inline-flex items-center gap-2 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] pl-1.5 pr-2 py-1 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] transition-colors"
               >
                 <span
@@ -232,8 +241,10 @@ export function TopNav() {
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
+            aria-expanded={mobileOpen}
+            aria-controls={mobileOpen ? "mobile-primary-navigation" : undefined}
             className="inline-flex xl:hidden h-8 w-8 items-center justify-center rounded-md border border-[var(--border-default)] text-[var(--text-secondary)]"
-            aria-label="打开菜单"
+            aria-label={mobileOpen ? "关闭菜单" : "打开菜单"}
           >
             {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
@@ -241,13 +252,14 @@ export function TopNav() {
       </div>
 
       {mobileOpen && (
-        <div className="xl:hidden border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3">
+        <div id="mobile-primary-navigation" className="xl:hidden border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3">
           <div className="grid grid-cols-2 gap-1">
             {[{ href: "/", label: "首页" }, ...PRIMARY_NAV, { href: "/paths", label: "学习路线" }, { href: "/interview", label: "面试训练" }, { href: "/admin", label: "管理后台" }].map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
                 onClick={() => setMobileOpen(false)}
+                aria-current={isActive(item.href) ? "page" : undefined}
                 className={cn(
                   "rounded-md px-3 py-2 text-xs font-medium",
                   isActive(item.href) ? "bg-[var(--accent-soft)] text-[var(--accent-text)]" : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"

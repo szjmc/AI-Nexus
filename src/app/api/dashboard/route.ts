@@ -12,6 +12,9 @@ import {
   techComparisons,
   codeTemplates,
   experimentRuns,
+  experiments,
+  assessmentRecords,
+  questionBank,
 } from "@/db/schema";
 import { eq, asc, desc, sql } from "drizzle-orm";
 import { getActiveOrDemoUser } from "@/lib/auth";
@@ -19,9 +22,11 @@ import { MASTERY_META } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
-    const { user, isDemoPreview } = await getActiveOrDemoUser(true);
+    // The home dashboard opts out of the seeded demo profile, while existing dashboard consumers keep their current preview behavior.
+    const personalOnly = new URL(req.url).searchParams.get("personalOnly") === "1";
+    const { user, isDemoPreview } = await getActiveOrDemoUser(!personalOnly);
 
     const [
       domains,
@@ -35,6 +40,9 @@ export async function GET() {
       masteries,
       recentLearning,
       runCountRow,
+      activeExperiments,
+      allLearningRecords,
+      assessmentRows,
     ] = await Promise.all([
       db.select().from(knowledgeDomains).orderBy(asc(knowledgeDomains.sortOrder)),
       db
@@ -48,6 +56,7 @@ export async function GET() {
           difficulty: knowledgeNodes.difficulty,
           estimatedMinutes: knowledgeNodes.estimatedMinutes,
           isCore: knowledgeNodes.isCore,
+          tags: knowledgeNodes.tags,
           hasLab: knowledgeNodes.hasLab,
           labRoute: knowledgeNodes.labRoute,
           viewCount: knowledgeNodes.viewCount,
@@ -81,6 +90,21 @@ export async function GET() {
             .limit(6)
         : Promise.resolve([]),
       db.select({ count: sql<number>`count(*)::int` }).from(experimentRuns),
+      db
+        .select({ slug: experiments.slug, name: experiments.name, category: experiments.category, description: experiments.description })
+        .from(experiments)
+        .where(eq(experiments.isActive, true))
+        .orderBy(asc(experiments.createdAt)),
+      user
+        ? db.select({ durationSeconds: learningRecords.durationSeconds }).from(learningRecords).where(eq(learningRecords.userId, user.id))
+        : Promise.resolve([]),
+      user
+        ? db
+            .select({ domainSlug: questionBank.domainSlug, score: assessmentRecords.score })
+            .from(assessmentRecords)
+            .innerJoin(questionBank, eq(assessmentRecords.questionId, questionBank.id))
+            .where(eq(assessmentRecords.userId, user.id))
+        : Promise.resolve([]),
     ]);
 
     const masteryMap = new Map(masteries.map((m) => [m.nodeId, m]));
@@ -101,10 +125,11 @@ export async function GET() {
         nodeCount: dNodes.length,
         learnedCount: learned,
         avgScore,
+        tags: Array.from(new Set(dNodes.flatMap((n) => n.tags ?? []))).filter(Boolean).slice(0, 4),
         sampleNodes: dNodes
           .sort((a, b) => Number(b.isCore) - Number(a.isCore))
           .slice(0, 4)
-          .map((n) => ({ slug: n.slug, title: n.title })),
+          .map((n) => ({ slug: n.slug, title: n.title, tags: n.tags ?? [] })),
       };
     });
 
@@ -116,13 +141,14 @@ export async function GET() {
       { key: "agent", label: "Agent / MCP", slugs: ["agent", "mcp"] },
       { key: "ops", label: "推理与 Ops", slugs: ["inference", "llmops", "multimodal"] },
     ];
+    // Capability scores come only from submitted assessment answers. Learning completion is not a score,
+    // and unassessed axes stay null instead of being rendered as zero.
     const radar = radarGroups.map((g) => {
-      const gNodes = nodes.filter((n) => g.slugs.includes(n.domainSlug));
-      const score =
-        gNodes.length > 0
-          ? Math.round(gNodes.reduce((s, n) => s + (masteryMap.get(n.id)?.score ?? 0), 0) / gNodes.length)
-          : 0;
-      return { subject: g.label, score, fullMark: 100 };
+      const groupAssessments = assessmentRows.filter((record) => g.slugs.includes(record.domainSlug));
+      const score = groupAssessments.length
+        ? Math.round(groupAssessments.reduce((sum, record) => sum + record.score, 0) / groupAssessments.length)
+        : null;
+      return { subject: g.label, score, fullMark: 100, assessmentCount: groupAssessments.length };
     });
 
     const dueReviews = nodes
@@ -160,18 +186,29 @@ export async function GET() {
 
     const learnedTotal = masteries.filter((m) => m.level !== "unlearned").length;
     const masteredTotal = masteries.filter((m) => (MASTERY_META[m.level]?.rank ?? 0) >= 3).length;
-    const totalMinutes = Math.round(
-      recentLearning.reduce((s, r) => s + r.record.durationSeconds, 0) / 60
-    );
+    const totalMinutes = Math.round(allLearningRecords.reduce((sum, record) => sum + record.durationSeconds, 0) / 60);
 
     const hotTopics = [...nodes]
       .sort((a, b) => Number(b.isCore) - Number(a.isCore) || b.viewCount - a.viewCount)
-      .slice(0, 6);
+      .slice(0, 6)
+      .map((node) => ({
+        slug: node.slug,
+        title: node.title,
+        enTitle: node.enTitle,
+        summary: node.summary,
+        difficulty: node.difficulty,
+        estimatedMinutes: node.estimatedMinutes,
+        domainName: node.domainName,
+        domainSlug: node.domainSlug,
+        hasLab: node.hasLab,
+        viewCount: node.viewCount,
+        tags: node.tags ?? [],
+      }));
 
     return NextResponse.json({
       isDemoPreview,
       userDisplayName: user?.displayName ?? null,
-      targetRole: user?.targetRole ?? "AI 应用开发工程师",
+      targetRole: user?.targetRole ?? (personalOnly ? null : "AI 应用开发工程师"),
       counts: {
         domains: domains.length,
         nodes: nodes.length,
@@ -181,8 +218,9 @@ export async function GET() {
         codeTemplates: tplCountRow[0]?.count ?? 0,
         learningPaths: paths.length,
         experimentRuns: runCountRow[0]?.count ?? 0,
-        labs: 7,
+        labs: activeExperiments.length,
       },
+      experiments: activeExperiments,
       progress: {
         learnedTotal,
         masteredTotal,

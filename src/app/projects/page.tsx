@@ -57,7 +57,7 @@ export default function ProjectsPage() {
                   <td className="px-3 py-4">
                     <Link href={`/projects/${p.slug}`} className="text-[14px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-text)] leading-snug">{p.title}</Link>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                      <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white dark:bg-slate-200 dark:text-slate-900">{p.code}</span>
+                      <span className="nx-code-badge rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold">{p.code}</span>
                       <span className="text-[11px] text-[var(--text-muted)]">{p.industry}</span>
                       <span className={`rounded border px-1.5 py-0 text-[10.5px] ${dm.bg} ${dm.color}`}>{dm.label}</span>
                       <span className="inline-flex items-center gap-0.5 font-mono text-[10.5px] text-[var(--text-muted)]"><Clock className="h-3 w-3" /> {p.estimatedHours}h</span>

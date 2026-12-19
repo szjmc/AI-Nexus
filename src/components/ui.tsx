@@ -28,11 +28,11 @@ export function Button({
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "default" | "outline" | "ghost" | "subtle" | "danger"; size?: "sm" | "md" | "lg" }) {
   const variants = {
-    default: "bg-[var(--accent)] text-white border-transparent hover:bg-[var(--accent-hover)]",
-    outline: "bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-strong)] hover:border-[var(--accent)] hover:text-[var(--accent-text)]",
-    ghost: "bg-transparent text-[var(--text-secondary)] border-transparent hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]",
-    subtle: "bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-transparent hover:text-[var(--text-primary)]",
-    danger: "bg-[var(--error)] text-white border-transparent hover:opacity-90",
+    default: "bg-[var(--accent)] text-[var(--accent-foreground)] border-transparent hover:bg-[var(--accent-hover)]",
+    outline: "bg-[var(--surface-card)] text-[var(--text-primary)] border-[var(--border-strong)] hover:border-[var(--accent)] hover:text-[var(--accent-text)]",
+    ghost: "bg-transparent text-[var(--text-secondary)] border-transparent hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]",
+    subtle: "bg-[var(--surface-inset)] text-[var(--text-secondary)] border-transparent hover:text-[var(--text-primary)]",
+    danger: "bg-[var(--danger-action)] text-[var(--accent-foreground)] border-transparent hover:bg-[var(--danger-action-hover)]",
   };
   const sizes = { sm: "px-2.5 py-1 text-xs", md: "px-3 py-1.5 text-xs", lg: "px-4 py-2 text-sm" };
   return (
@@ -48,7 +48,7 @@ export function Button({
 export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
-      className={cn("w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_20%,transparent)] transition-shadow", className)}
+      className={cn("w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-inset)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_20%,transparent)] transition-colors", className)}
       {...props}
     />
   );
@@ -64,7 +64,7 @@ export function SearchBox({ value, onChange, placeholder, autoFocus, onEnter }: 
         if (e.key === "Enter" && onEnter) onEnter();
       }}
       placeholder={placeholder}
-      className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_18%,transparent)]"
+      className="w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-inset)] px-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_18%,transparent)]"
     />
   );
 }

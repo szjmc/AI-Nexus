@@ -1,6 +1,6 @@
 /**
- * Fine-tuning (Full FT / LoRA / QLoRA) exact parameter, matrix decomposition,
- * and VRAM estimation engine + labeled teaching simulation for Loss/LR curves.
+ * Fine-tuning planning calculations for parameter counts, LoRA adapters, and VRAM.
+ * Loss/LR curves are deterministic teaching simulations; this engine does not train a model.
  */
 
 export interface ModelSpec {
@@ -39,6 +39,8 @@ export interface FinetuneConfig {
   seqLen: number;
   learningRate: number;
   epochs: number;
+  datasetSize: number;
+  gradientAccumulationSteps: number;
   gradientCheckpointing: boolean;
 }
 
@@ -59,6 +61,11 @@ export interface VramBreakdown {
 export interface FinetuneResult {
   model: ModelSpec;
   config: FinetuneConfig;
+  trainingPlan: {
+    effectiveBatchSize: number;
+    optimizerStepsPerEpoch: number;
+    totalOptimizerSteps: number;
+  };
   scalingFactor: number;
   active: VramBreakdown;
   comparison: VramBreakdown[];
@@ -166,25 +173,29 @@ export function runFinetuneLab(config: FinetuneConfig): FinetuneResult {
   ];
   const active = comparison.find((c) => c.method === config.method) ?? comparison[1];
 
-  // Realistic simulated Loss & Cosine LR curve (labeled clearly!)
-  const totalSteps = Math.max(20, config.epochs * 20);
-  const warmup = Math.max(3, Math.floor(totalSteps * 0.1));
+  // The curve is a teaching simulation, but its x-axis follows the configured update count.
+  const effectiveBatchSize = Math.max(1, Math.floor(config.batchSize)) * Math.max(1, Math.floor(config.gradientAccumulationSteps));
+  const optimizerStepsPerEpoch = Math.ceil(Math.max(1, Math.floor(config.datasetSize)) / effectiveBatchSize);
+  const totalOptimizerSteps = optimizerStepsPerEpoch * Math.max(1, Math.floor(config.epochs));
+  const trainingPlan = { effectiveBatchSize, optimizerStepsPerEpoch, totalOptimizerSteps };
+  const pointCount = Math.min(totalOptimizerSteps, 160);
+  const warmupSteps = Math.max(1, Math.floor(totalOptimizerSteps * 0.1));
   const rankFactor = Math.min(1.15, 0.78 + Math.log2(config.rank + 1) * 0.08);
   const lrPenalty = config.learningRate > 1e-3 ? 0.45 : config.learningRate < 5e-6 ? 0.35 : 0;
 
-  const curves = Array.from({ length: totalSteps }, (_, i) => {
-    const step = (i + 1) * 25;
-    const progress = (i + 1) / totalSteps;
+  const curves = Array.from({ length: pointCount }, (_, i) => {
+    const step = Math.ceil(((i + 1) * totalOptimizerSteps) / pointCount);
+    const progress = step / totalOptimizerSteps;
     const lr =
-      i < warmup
-        ? config.learningRate * ((i + 1) / warmup)
-        : config.learningRate * 0.5 * (1 + Math.cos(Math.PI * ((i - warmup) / Math.max(1, totalSteps - warmup))));
+      step <= warmupSteps
+        ? config.learningRate * (step / warmupSteps)
+        : config.learningRate * 0.5 * (1 + Math.cos(Math.PI * ((step - warmupSteps) / Math.max(1, totalOptimizerSteps - warmupSteps))));
 
     const baseDrop = 1.65 * (1 - Math.exp(-3.4 * progress * rankFactor));
-    const noise = Math.sin(i * 2.7 + config.rank) * 0.035;
+    const noise = Math.sin(step * 2.7 + config.rank) * 0.035;
     const trainLoss = Math.max(0.28, Number((2.28 - baseDrop + lrPenalty + noise).toFixed(3)));
     const overfit = config.dropout < 0.02 && progress > 0.6 ? (progress - 0.6) * 0.32 : 0;
-    const evalLoss = Math.max(0.38, Number((trainLoss + 0.12 + overfit + Math.cos(i * 1.9) * 0.025).toFixed(3)));
+    const evalLoss = Math.max(0.38, Number((trainLoss + 0.12 + overfit + Math.cos(step * 1.9) * 0.025).toFixed(3)));
     return { step, trainLoss, evalLoss, lr: Number((lr * 1e4).toFixed(3)) }; // scaled x1e-4 for chart
   });
 
@@ -216,9 +227,10 @@ lora_dropout: ${config.dropout}
 lora_target: ${config.targetModules.join(",")}
 
 dataset: domain_sft_alpaca
+max_samples: ${config.datasetSize}
 cutoff_len: ${config.seqLen}
 per_device_train_batch_size: ${config.batchSize}
-gradient_accumulation_steps: 4
+gradient_accumulation_steps: ${config.gradientAccumulationSteps}
 learning_rate: ${config.learningRate.toExponential(1)}
 num_train_epochs: ${config.epochs}.0
 lr_scheduler_type: cosine
@@ -230,6 +242,7 @@ output_dir: saves/${model.id}/${config.method}-r${config.rank}`;
   return {
     model,
     config,
+    trainingPlan,
     scalingFactor,
     active,
     comparison,

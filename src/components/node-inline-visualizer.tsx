@@ -64,13 +64,14 @@ export function NodeInlineVisualizer({
           <button
             key={idx}
             type="button"
+            aria-pressed={idx === active}
             onClick={() => { setPlaying(false); setActive(idx); }}
             className={`rounded-md border p-2.5 text-left transition-all ${
               idx === active
                 ? "border-[var(--accent)] bg-[var(--accent-soft)] shadow-xs"
                 : idx < active
-                ? "border-emerald-300/70 bg-[var(--bg-canvas)] dark:border-emerald-800/60"
-                : "border-[var(--border-default)] bg-[var(--bg-canvas)] opacity-75 hover:opacity-100"
+                ? "nx-state-success"
+                : "border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)]"
             }`}
           >
             <div className="flex items-center justify-between text-[10px] font-mono">
@@ -105,7 +106,7 @@ export function NodeInlineVisualizer({
               <span className="font-medium text-[var(--text-secondary)]">交互微调 Temperature T</span>
               <span className="font-mono font-semibold text-[var(--accent-text)] tabular-nums">T = {temp.toFixed(2)}</span>
             </div>
-            <input type="range" min={0.15} max={2.0} step={0.05} value={temp} onChange={(e) => setTemp(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+            <input aria-label="交互微调 Temperature T" type="range" min={0.15} max={2.0} step={0.05} value={temp} onChange={(e) => setTemp(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
             <div className="mt-2 grid grid-cols-4 gap-2">
               {probs.map((p, i) => (
                 <div key={labels[i]} className="rounded bg-[var(--bg-surface)] p-2 text-center">
@@ -126,7 +127,7 @@ export function NodeInlineVisualizer({
               <span className="font-medium text-[var(--text-secondary)]">交互调节 LoRA Rank r（d=4096 单矩阵对比）</span>
               <span className="font-mono font-semibold text-[var(--accent-text)] tabular-nums">r = {rank}</span>
             </div>
-            <input type="range" min={4} max={128} step={4} value={rank} onChange={(e) => setRank(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+            <input aria-label="交互调节 LoRA Rank r" type="range" min={4} max={128} step={4} value={rank} onChange={(e) => setRank(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
             <div className="mt-2 grid grid-cols-3 gap-2 text-center font-mono text-xs">
               <div className="rounded bg-[var(--bg-surface)] p-2">
                 <div className="text-[10px] text-[var(--text-muted)] font-sans">原矩阵 W0 (4096×4096)</div>
@@ -138,7 +139,7 @@ export function NodeInlineVisualizer({
               </div>
               <div className="rounded bg-[var(--bg-surface)] p-2">
                 <div className="text-[10px] text-[var(--text-muted)] font-sans">参数压缩比</div>
-                <div className="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">{(16777216 / (2 * 4096 * rank)).toFixed(1)}×</div>
+                <div className="font-semibold text-[var(--success)] tabular-nums">{(16777216 / (2 * 4096 * rank)).toFixed(1)}×</div>
               </div>
             </div>
           </div>

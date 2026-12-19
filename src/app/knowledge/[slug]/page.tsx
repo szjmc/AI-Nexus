@@ -24,7 +24,7 @@ import {
   Eye,
 } from "lucide-react";
 import type { NodeStructuredContent } from "@/lib/types";
-import { DIFFICULTY_META, MASTERY_META, RELATION_META, safeUrl, formatRelativeDate } from "@/lib/utils";
+import { DIFFICULTY_META, MASTERY_META, RELATION_META, safeUrl, formatRelativeDate, getDomainColor } from "@/lib/utils";
 import { MathBlock, RichMarkdown } from "@/components/math-text";
 import { CodeBlock } from "@/components/code-block";
 import { NodeInlineVisualizer } from "@/components/node-inline-visualizer";
@@ -69,7 +69,7 @@ export default function KnowledgeDetailPage() {
   const [data, setData] = useState<DetailPayload | null>(null);
   const [siblings, setSiblings] = useState<{ slug: string; title: string; domainSlug: string }[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ slug: string; message: string } | null>(null);
   const [codeTab, setCodeTab] = useState<"scratch" | "framework" | "enterprise">("scratch");
   const [openIv, setOpenIv] = useState<number | null>(0);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -77,8 +77,7 @@ export default function KnowledgeDetailPage() {
   const [savingMastery, setSavingMastery] = useState(false);
 
   useEffect(() => {
-    setLoading(true);
-    setError("");
+    let active = true;
     fetch(`/api/knowledge/${encodeURIComponent(slug)}`, { cache: "no-store" })
       .then(async (r) => {
         if (!r.ok) {
@@ -88,7 +87,9 @@ export default function KnowledgeDetailPage() {
         return r.json();
       })
       .then((d: DetailPayload) => {
+        if (!active) return;
         setData(d);
+        setError(null);
         setAssistantContext({
           type: "knowledge",
           slug: d.node.slug,
@@ -97,11 +98,12 @@ export default function KnowledgeDetailPage() {
         });
         fetch(`/api/knowledge?domain=${encodeURIComponent(d.domain.slug)}`)
           .then((r) => r.json())
-          .then((list) => setSiblings(list.nodes || []))
+          .then((list) => { if (active) setSiblings(list.nodes || []); })
           .catch(() => {});
       })
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
+      .catch((e: Error) => { if (active) setError({ slug, message: e.message }); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [slug, user?.id, setAssistantContext]);
 
   const handleBookmark = async () => {
@@ -167,7 +169,9 @@ export default function KnowledgeDetailPage() {
     }
   };
 
-  if (loading) {
+  const currentData = data?.node.slug === slug ? data : null;
+  const currentError = error?.slug === slug ? error.message : "";
+  if (loading || (!currentData && !currentError)) {
     return (
       <div className="mx-auto max-w-6xl p-8 space-y-4">
         <div className="h-3 w-40 rounded bg-[var(--bg-subtle)] animate-pulse" />
@@ -178,16 +182,16 @@ export default function KnowledgeDetailPage() {
     );
   }
 
-  if (error || !data) {
+  if (currentError || !currentData) {
     return (
       <div className="mx-auto max-w-xl py-24 text-center space-y-4">
-        <p className="text-sm font-medium text-[var(--error)]">{error || "知识点未找到"}</p>
+        <p className="text-sm font-medium text-[var(--error)]">{currentError || "知识点未找到"}</p>
         <Link href="/knowledge" className="inline-block rounded-md bg-[var(--accent)] px-4 py-2 text-xs font-medium text-white">返回知识库</Link>
       </div>
     );
   }
 
-  const { node, domain, topic, relations, sources, versions, mastery } = data;
+  const { node, domain, topic, relations, sources, versions, mastery } = currentData;
   const c = node.contentJson;
   const dm = DIFFICULTY_META[node.difficulty] ?? DIFFICULTY_META.intermediate;
   const curLevel = mastery?.level ?? "unlearned";
@@ -205,8 +209,8 @@ export default function KnowledgeDetailPage() {
       {/* LEFT: domain article tree */}
       <aside className="hidden xl:block w-[250px] shrink-0 border-r border-[var(--border-default)] bg-[var(--bg-surface)] sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto">
         <div className="p-4 border-b border-[var(--border-default)]">
-          <Link href={`/knowledge?domain=${domain.slug}`} className="group flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)] hover:text-[var(--accent-text)]">
-            <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: domain.color }} />
+          <Link href={`/knowledge/domain/${domain.slug}`} className="group flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)] hover:text-[var(--accent-text)]">
+            <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: getDomainColor(domain.slug) }} />
             <span className="truncate">{domain.code} {domain.name}</span>
           </Link>
           <span className="mt-1 block text-[11px] text-[var(--text-muted)] truncate">{topic.name}</span>
@@ -236,7 +240,7 @@ export default function KnowledgeDetailPage() {
             <nav className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]" aria-label="面包屑">
               <Link href="/knowledge" className="hover:text-[var(--accent-text)]">知识库</Link>
               <ChevronRight className="h-3 w-3" />
-              <Link href={`/knowledge?domain=${domain.slug}`} className="hover:text-[var(--accent-text)]">{domain.name}</Link>
+              <Link href={`/knowledge/domain/${domain.slug}`} className="hover:text-[var(--accent-text)]">{domain.name}</Link>
               <ChevronRight className="h-3 w-3" />
               <span className="text-[var(--text-secondary)]">{topic.name}</span>
             </nav>
@@ -246,8 +250,8 @@ export default function KnowledgeDetailPage() {
                 onClick={handleBookmark}
                 className="inline-flex items-center gap-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11.5px] text-[var(--text-secondary)] hover:border-[var(--accent)]"
               >
-                {data.isBookmarked ? <BookmarkCheck className="h-3.5 w-3.5 text-[var(--accent)]" /> : <Bookmark className="h-3.5 w-3.5" />}
-                {data.isBookmarked ? "已收藏" : "收藏"}
+                {currentData.isBookmarked ? <BookmarkCheck className="h-3.5 w-3.5 text-[var(--accent)]" /> : <Bookmark className="h-3.5 w-3.5" />}
+                {currentData.isBookmarked ? "已收藏" : "收藏"}
               </button>
               {node.labRoute && (
                 <Link href={node.labRoute} className="inline-flex items-center gap-1 rounded-md bg-[var(--accent)] px-2.5 py-1.5 text-[11.5px] font-medium text-white hover:bg-[var(--accent-hover)]">
@@ -725,7 +729,7 @@ export default function KnowledgeDetailPage() {
 
         <div className="px-5 py-4 border-t border-[var(--border-default)]">
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">学习笔记 ({data.notes.length})</h3>
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">学习笔记 ({currentData.notes.length})</h3>
             <button type="button" onClick={() => setNoteOpen((v) => !v)} className="inline-flex items-center gap-1 text-[11px] text-[var(--accent-text)] hover:underline">
               <MessageSquarePlus className="h-3 w-3" /> 新增
             </button>
@@ -743,10 +747,10 @@ export default function KnowledgeDetailPage() {
             </div>
           )}
           <div className="space-y-1.5 max-h-44 overflow-y-auto">
-            {data.notes.map((nt) => (
+            {currentData.notes.map((nt) => (
               <div key={nt.id} className="rounded bg-[var(--bg-subtle)] border border-[var(--border-default)] p-2 text-[11px] text-[var(--text-secondary)] whitespace-pre-wrap">{nt.content}</div>
             ))}
-            {data.notes.length === 0 && !noteOpen && <p className="text-[11px] text-[var(--text-muted)]">暂无笔记</p>}
+            {currentData.notes.length === 0 && !noteOpen && <p className="text-[11px] text-[var(--text-muted)]">暂无笔记</p>}
           </div>
         </div>
       </aside>
@@ -765,7 +769,7 @@ function SectionHeader({ num, title }: { num: string; title: string }) {
 }
 
 function RelationChip({ r }: { r: { direction: string; relationType: string; node: { slug: string; title: string } } }) {
-  const rm = RELATION_META[r.relationType] ?? { label: r.relationType, color: "#64748b" };
+  const rm = RELATION_META[r.relationType] ?? { label: r.relationType, color: "var(--relation-dependency)" };
   return (
     <Link
       href={`/knowledge/${r.node.slug}`}

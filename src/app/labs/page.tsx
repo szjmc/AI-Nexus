@@ -1,153 +1,388 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Cpu, Compass, Database, Workflow, Sliders, Zap, BrainCircuit, ArrowRight, History, FlaskConical } from "lucide-react";
-import { formatRelativeDate } from "@/lib/utils";
+import {
+  ArrowDownRight,
+  ArrowRight,
+  Atom,
+  BrainCircuit,
+  ChartNoAxesCombined,
+  Check,
+  Clock3,
+  Cpu,
+  Database,
+  FlaskConical,
+  History,
+  Layers3,
+  Network,
+  Play,
+  Sparkles,
+  Workflow,
+  Zap,
+} from "lucide-react";
+import { LabPreview } from "@/components/home/lab-previews";
 import { useApp } from "@/components/providers";
+import { formatRelativeDate } from "@/lib/utils";
 
 const LABS = [
   {
-    slug: "transformer", href: "/labs/transformer", title: "4.1 Transformer 交互实验室",
-    badge: "教学小模型真实矩阵计算", icon: Cpu, color: "text-indigo-600 dark:text-indigo-400",
-    summary: "输入中英文文本，单步观察 Token ID → Embedding → RoPE/正弦位置编码 → Q/K/V → Attention 热力图 → Causal Mask → SwiGLU FFN → Logits → Temperature/Top-K/Top-P 采样全过程。",
-    features: ["可调 Head=1/2/4", "Causal Mask 开关", "逐 Token 热力图", "截断原因透明标注"],
+    slug: "transformer",
+    number: "01",
+    title: "Transformer",
+    chineseTitle: "Transformer 原理实验室",
+    category: "foundation",
+    summary: "从 Tokenizer、Embedding 到多头 Attention 与自回归 Decode，逐层检查真实张量。",
+    focus: "Attention 热力图 · Q/K/V · Decode",
+    mode: "本地教学模型 · 数值矩阵计算",
+    icon: Cpu,
+    related: "transformer",
   },
   {
-    slug: "vector", href: "/labs/vector", title: "4.2 Embedding 与向量检索实验室",
-    badge: "真实 PCA + HNSW 搜索", icon: Compass, color: "text-sky-600 dark:text-sky-400",
-    summary: "输入多段文本并对比 3 种 Embedding 模型配置；使用真实协方差幂迭代 PCA 投影至 2D/3D，动态比较余弦、欧氏距离与点积，并逐步回放 HNSW 多层图贪心检索。",
-    features: ["PCA 2D / 3D 可旋转", "3 模型切换对比", "两两相似度矩阵", "HNSW 逐跳轨迹"],
+    slug: "vector",
+    number: "02",
+    title: "Embedding & Search",
+    chineseTitle: "Embedding 与向量检索",
+    category: "foundation",
+    summary: "在向量空间检查投影、相似度与 HNSW 搜索路径；演示向量会明确标记为教学模拟。",
+    focus: "PCA 空间 · Top-K · HNSW",
+    mode: "教学向量模型 · PCA / 检索为真实计算",
+    icon: Network,
+    related: "hnsw-vector-index",
   },
   {
-    slug: "rag", href: "/labs/rag", title: "4.3 RAG 全链路实验室",
-    badge: "13 阶段 · A/B 并行对比", icon: Database, color: "text-emerald-600 dark:text-emerald-400",
-    summary: "上传/编辑文档并配置 12 项核心参数：5 种切片策略、BM25/Dense/Hybrid、RRF/Weighted、Query Rewrite、Reranker、阈值拒答与 Prompt 模板，支持 Config A vs B 并行对比与 RAGAS 评估。",
-    features: ["5 种真实切片策略", "13 阶段耗时与分数", "引用溯源校验", "A/B 对比持久化"],
+    slug: "ml",
+    number: "07",
+    title: "Neural Networks & ML",
+    chineseTitle: "神经网络与机器学习",
+    category: "foundation",
+    summary: "编辑二维样本，运行 MLP 反向传播，观察决策边界、优化轨迹与聚类。",
+    focus: "决策边界 · Backprop · K-Means",
+    mode: "浏览器端教学模型 · 本地真实计算",
+    icon: BrainCircuit,
+    related: "backprop-activations",
   },
   {
-    slug: "workflow", href: "/labs/workflow", title: "4.4 Agent 工作流实验室",
-    badge: "17 类节点 · LangGraph 导出", icon: Workflow, color: "text-amber-600 dark:text-amber-400",
-    summary: "专业 React Flow 可视化画布，支持 17 类节点拖拽连线、条件路由、并行执行、状态持久化 Checkpoint、Human Approval 人工审批暂停恢复与一键生成 LangGraph Python 代码。",
-    features: ["4 套预置企业模板", "人工审批挂起恢复", "JSON 导入导出", "LangGraph 代码生成"],
+    slug: "rag",
+    number: "03",
+    title: "RAG Pipeline",
+    chineseTitle: "RAG 全链路实验室",
+    category: "applications",
+    summary: "导入文档，调整切片与检索策略，对比召回、融合、重排与引用。",
+    focus: "Chunking → Hybrid → RRF → Context",
+    mode: "本地检索计算 · 抽取式教学生成",
+    icon: Database,
+    related: "hybrid-retrieval-rrf",
   },
   {
-    slug: "finetune", href: "/labs/finetune", title: "4.5 模型微调实验室",
-    badge: "显存精确估算 · 模拟曲线", icon: Sliders, color: "text-violet-600 dark:text-violet-400",
-    summary: "支持 Llama 3.1/3.3、Qwen2.5、Gemma 2、Mistral 等 7 款主流模型；实时对比 Full FT / LoRA / QLoRA 可训练参数量、5 项显存构成、W0+(α/r)BA 低秩矩阵热力图与 LLaMA-Factory YAML。",
-    features: ["LoRA 矩阵热力图", "Rank/Alpha/Dropout", "5 项显存拆解", "一键生成 YAML"],
+    slug: "workflow",
+    number: "04",
+    title: "Agent Workflow",
+    chineseTitle: "Agent 工作流实验室",
+    category: "applications",
+    summary: "搭建节点图，逐节点观察输入、输出、分支、工具调用与审批状态。",
+    focus: "可编辑画布 · 执行轨迹 · Checkpoint",
+    mode: "本地 Runtime · 外部连接器显式标记",
+    icon: Workflow,
+    related: "agent",
   },
   {
-    slug: "inference", href: "/labs/inference", title: "4.6 模型推理与部署实验室",
-    badge: "KV Cache · PagedAttention", icon: Zap, color: "text-orange-600 dark:text-orange-400",
-    summary: "精确计算 KV Cache 显存并对比 MHA/GQA/MQA/MLA 与 BF16/FP8/INT8/INT4；可视化 Continuous Batching 与 PagedAttention 物理块分配，生成 vLLM/SGLang/Docker Compose/Ollama 部署配置。",
-    features: ["GPU 显存计算器", "连续批处理对比", "PagedAttention 块表", "TTFT/TPOT/TPS 估算"],
+    slug: "finetune",
+    number: "05",
+    title: "Fine-tuning",
+    chineseTitle: "模型微调实验室",
+    category: "engineering",
+    summary: "比较 Full FT、LoRA 与 QLoRA 的可训练参数、显存构成和训练计划。",
+    focus: "LoRA Rank · VRAM · Loss 曲线",
+    mode: "结构公式计算 · Loss 为教学模拟",
+    icon: Layers3,
+    related: "lora-qlora",
   },
   {
-    slug: "ml", href: "/labs/ml", title: "4.7 神经网络与机器学习实验室",
-    badge: "浏览器端真实反向传播", icon: BrainCircuit, color: "text-blue-600 dark:text-blue-400",
-    summary: "手动配置 MLP 隐藏层数、神经元数、激活函数与 L2 正则化，在 Circle/XOR/Spiral/Gaussian 上执行真实反向传播并绘制决策边界；内置 K-Means 聚类与 SGD/Momentum/AdamW 优化器赛跑。",
-    features: ["Canvas 实时决策边界", "Train/Val 过拟合曲线", "K-Means 质心收敛", "3 优化器轨迹赛跑"],
+    slug: "inference",
+    number: "06",
+    title: "Inference & Serving",
+    chineseTitle: "模型推理与部署实验室",
+    category: "engineering",
+    summary: "调整请求与缓存配置，检查 KV Cache、PagedAttention、吞吐和延迟估算。",
+    focus: "KV Cache · Continuous Batching · TPS",
+    mode: "结构公式计算 · 延迟为理论估算",
+    icon: Zap,
+    related: "kv-cache",
   },
-];
+] as const;
+
+type Lab = (typeof LABS)[number];
+type LabCategory = Lab["category"];
+
+const CATEGORY_META: Record<LabCategory, { title: string; eyebrow: string; description: string; icon: typeof Atom }> = {
+  foundation: {
+    title: "基础原理",
+    eyebrow: "FOUNDATIONS",
+    description: "从表示、注意力到学习过程，先看清算法如何计算。",
+    icon: Atom,
+  },
+  applications: {
+    title: "AI 应用",
+    eyebrow: "AI APPLICATIONS",
+    description: "将检索与 Agent 组件组合起来，逐步观察真实工作流。",
+    icon: Workflow,
+  },
+  engineering: {
+    title: "模型工程",
+    eyebrow: "MODEL ENGINEERING",
+    description: "用可解释的结构公式探索训练、推理与部署的工程边界。",
+    icon: ChartNoAxesCombined,
+  },
+};
+
+const CATEGORIES: LabCategory[] = ["foundation", "applications", "engineering"];
+const RECOMMENDED = [
+  { slug: "transformer", label: "从原理开始", detail: "先观察 Token 如何变成 Attention 权重。" },
+  { slug: "rag", label: "搭建 AI 应用", detail: "把文档检索、排序与引用串成闭环。" },
+  { slug: "inference", label: "理解模型部署", detail: "估算 KV Cache 与并发请求的显存成本。" },
+] as const;
+
+interface SavedRun {
+  id: number;
+  title: string;
+  experimentName: string;
+  experimentSlug: string;
+  mode: string;
+  durationMs: number;
+  createdAt: string;
+  configJson: Record<string, unknown>;
+  inputJson: Record<string, unknown>;
+  metricsJson: Record<string, unknown>;
+  outputJson: Record<string, unknown>;
+}
+
+function downloadRun(run: SavedRun) {
+  const blob = new Blob([JSON.stringify(run, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `ai-nexus-${run.experimentSlug}-run-${run.id}.json`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
 
 export default function LabsHubPage() {
-  const { setAssistantContext } = useApp();
-  const [runs, setRuns] = useState<{ id: number; title: string; experimentName: string; experimentSlug: string; mode: string; durationMs: number; createdAt: string }[]>([]);
+  const { user, setAuthOpen, setAssistantContext, toast } = useApp();
+  const [activeLabSlug, setActiveLabSlug] = useState<string>("transformer");
+  const [runs, setRuns] = useState<SavedRun[]>([]);
+  const [runsUserId, setRunsUserId] = useState<number | null>(null);
+  const activeLab = useMemo(() => LABS.find((lab) => lab.slug === activeLabSlug) ?? LABS[0], [activeLabSlug]);
+  const visibleRuns = user && runsUserId === user.id ? runs : [];
+  const visibleRunsLoading = user !== null && runsUserId !== user.id;
 
   useEffect(() => {
-    setAssistantContext({ type: "labs", title: "AI Nexus 交互式原理实验室" });
-    fetch("/api/experiments/runs?limit=8", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : { runs: [] }))
-      .then((d) => setRuns(d.runs || []))
-      .catch(() => {});
+    setAssistantContext({ type: "labs", title: "AI Interactive Playground · AI 交互式原理与工程实验平台" });
   }, [setAssistantContext]);
 
+  useEffect(() => {
+    if (!user) return;
+    const controller = new AbortController();
+    const requestedUserId = user.id;
+    fetch("/api/experiments/runs?limit=8", { cache: "no-store", signal: controller.signal })
+      .then((response) => response.ok ? response.json() : { runs: [] })
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setRuns(Array.isArray(data.runs) ? data.runs : []);
+          setRunsUserId(requestedUserId);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setRuns([]);
+          setRunsUserId(requestedUserId);
+        }
+      });
+    return () => controller.abort();
+  }, [user]);
+
+  const activeIcon = activeLab.icon;
+  const ActiveIcon = activeIcon;
+
   return (
-    <div className="mx-auto max-w-[1440px] px-4 py-8 lg:px-6 space-y-8">
-      <div className="border-b border-[var(--border-default)] pb-5 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <div className="text-[11px] font-semibold tracking-widest text-[var(--text-muted)] mb-1.5">PRINCIPLE LABORATORIES · 7×</div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">7 大交互式原理实验室</h1>
-          <p className="mt-1 text-sm text-[var(--text-secondary)] max-w-3xl">
-            禁止使用静态图片冒充交互实验。所有实验室均通过真实数值计算、前端/后端算法引擎或明确标注的教学模拟实现，并支持将运行参数与指标保存至 PostgreSQL。
-          </p>
-        </div>
-        <Link href="/code" className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium hover:border-[var(--accent)]">
-          打开在线代码实验室 (IDE) →
-        </Link>
-      </div>
-
-      <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-        {LABS.map((lab) => {
-          const Icon = lab.icon;
-          return (
-            <Link
-              key={lab.slug}
-              href={lab.href}
-              className="group flex flex-col justify-between rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 hover:border-[var(--accent)] hover:bg-[var(--bg-subtle)] transition-all"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <div className={`rounded-md border border-[var(--border-default)] bg-[var(--bg-subtle)] p-2 ${lab.color}`}>
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <span className="rounded-md border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--text-muted)]">
-                    {lab.badge}
-                  </span>
+    <div className="min-h-screen bg-[var(--bg-region)] text-[var(--text-primary)]">
+      <section className="border-b border-[var(--border-default)] bg-[var(--bg-surface)]">
+        <div className="mx-auto grid max-w-[1600px] gap-6 px-4 py-8 sm:px-6 sm:py-10 lg:grid-cols-12 lg:gap-8 lg:px-8 lg:py-12">
+          <div className="flex min-w-0 flex-col justify-center lg:col-span-5">
+            <div className="inline-flex w-fit items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-1.5 font-mono text-[9px] font-semibold tracking-[0.15em] text-[var(--text-muted)]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" /> AI NEXUS / INTERACTIVE PLAYGROUND
+            </div>
+            <h1 className="mt-5 text-[clamp(2.15rem,4.5vw,4rem)] font-semibold leading-[1.06] tracking-[-0.045em]">
+              AI Interactive<br /><span className="text-[var(--accent-text)]">Playground</span>
+            </h1>
+            <p className="mt-4 max-w-2xl text-sm leading-7 text-[var(--text-secondary)] sm:text-base">
+              从算法原理到模型工程，通过真实计算、动态可视化与可控参数，探索人工智能技术的运行机制。
+            </p>
+            <div className="mt-6 flex flex-wrap gap-2.5">
+              <Link href={`/labs/${activeLab.slug}`} className="inline-flex items-center gap-2 rounded-md bg-[var(--accent)] px-4 py-2.5 text-xs font-semibold text-[var(--accent-foreground)] transition-colors hover:bg-[var(--accent-hover)]">
+                <Play className="h-3.5 w-3.5" /> 开始当前实验 <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+              <a href="#playground-labs" className="inline-flex items-center gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-2.5 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent-text)]">
+                探索七大实验 <ArrowDownRight className="h-3.5 w-3.5" />
+              </a>
+            </div>
+            <div className="mt-7 grid max-w-lg grid-cols-3 gap-2">
+              {[
+                { value: "07", label: "独立实验室" },
+                { value: "03", label: "学习分类" },
+                { value: "01", label: "输入—计算—解释闭环" },
+              ].map((item) => (
+                <div key={item.label} className="rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2.5">
+                  <div className="font-mono text-lg font-semibold tabular-nums">{item.value}</div>
+                  <div className="mt-0.5 text-[9px] leading-relaxed text-[var(--text-muted)]">{item.label}</div>
                 </div>
-                <h2 className="text-[15px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-text)]">
-                  {lab.title}
-                </h2>
-                <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">{lab.summary}</p>
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {lab.features.map((f) => (
-                    <span key={f} className="rounded bg-[var(--bg-subtle)] px-2 py-0.5 text-[10.5px] text-[var(--text-secondary)]">
-                      {f}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div className="mt-4 flex items-center justify-between gap-2 border-t border-[var(--border-default)] pt-3 text-xs font-medium text-[var(--accent-text)]">
-                <span className="font-mono text-[10px] text-[var(--text-muted)]">REAL COMPUTATION</span>
-                <span className="inline-flex items-center gap-1">启动实验室 <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" /></span>
-              </div>
-            </Link>
-          );
-        })}
-      </div>
-
-      <section className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
-        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-          <History className="h-4 w-4 text-[var(--accent)]" /> 最近保存的实验运行记录
-        </h2>
-        {runs.length === 0 ? (
-          <p className="py-6 text-center text-xs text-[var(--text-muted)]">
-            暂无已保存实验记录。进入任意实验室点击「保存实验记录」即可持久化至数据库并关联掌握度。
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[var(--border-default)] text-[11px] text-[var(--text-muted)]">
-                <tr><th className="py-2 pr-3">实验记录</th><th className="py-2 pr-3">所属实验室</th><th className="py-2 pr-3">模式</th><th className="py-2 pr-3 text-right">耗时</th><th className="py-2 text-right">时间</th></tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-default)]">
-                {runs.map((r) => (
-                  <tr key={r.id}>
-                    <td className="py-2 pr-3 font-medium text-[var(--text-primary)]">{r.title}</td>
-                    <td className="py-2 pr-3">
-                      <Link href={`/labs/${r.experimentSlug}`} className="text-[var(--accent-text)] hover:underline">{r.experimentName}</Link>
-                    </td>
-                    <td className="py-2 pr-3 font-mono text-[11px] text-[var(--text-muted)]">{r.mode}</td>
-                    <td className="py-2 pr-3 text-right font-mono tabular-nums">{r.durationMs}ms</td>
-                    <td className="py-2 text-right text-[var(--text-muted)]">{formatRelativeDate(r.createdAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+              ))}
+            </div>
           </div>
-        )}
+
+          <div className="min-w-0 lg:col-span-7">
+            <div className="overflow-hidden rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] shadow-[var(--shadow-card-value)]">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3 sm:px-5">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--accent-text)]"><ActiveIcon className="h-4 w-4" /></div>
+                  <div className="min-w-0">
+                    <div className="font-mono text-[9px] font-semibold tracking-[0.14em] text-[var(--text-muted)]">LIVE COMPUTATION PREVIEW · {activeLab.number}</div>
+                    <div className="mt-0.5 truncate text-sm font-semibold">{activeLab.chineseTitle}</div>
+                  </div>
+                </div>
+                <span className="rounded border border-[var(--border-default)] px-2 py-1 font-mono text-[9px] text-[var(--text-muted)]">{activeLab.mode}</span>
+              </div>
+              <div className="p-3 sm:p-4">
+                <LabPreview slug={activeLab.slug} />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3 sm:px-5">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-semibold text-[var(--text-primary)]">{activeLab.focus}</div>
+                  <div className="mt-0.5 text-[9px] text-[var(--text-muted)]">预览调用对应实验引擎；没有自动播放或定时伪造的数据。</div>
+                </div>
+                <Link href={`/labs/${activeLab.slug}`} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--accent)]/50 bg-[var(--accent-soft)] px-3 py-2 text-[10px] font-semibold text-[var(--accent-text)] hover:border-[var(--accent)]">
+                  进入实验室 <ArrowRight className="h-3 w-3" />
+                </Link>
+              </div>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5" aria-label="选择实验预览">
+              {LABS.map((lab) => (
+                <button key={lab.slug} type="button" aria-pressed={activeLabSlug === lab.slug} onClick={() => setActiveLabSlug(lab.slug)} className={`rounded border px-2.5 py-1.5 text-[9px] font-medium transition-colors ${activeLabSlug === lab.slug ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]" : "border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"}`}>
+                  {lab.number} · {lab.title}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       </section>
+
+      <main className="mx-auto max-w-[1600px] space-y-10 px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
+        <section aria-labelledby="popular-labs-title">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <div className="mb-1 flex items-center gap-2 font-mono text-[9px] font-semibold tracking-[0.15em] text-[var(--text-muted)]"><Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" /> RECOMMENDED EXPERIMENTS</div>
+              <h2 id="popular-labs-title" className="text-lg font-semibold tracking-tight">热门实验推荐</h2>
+            </div>
+            <p className="max-w-xl text-[10px] leading-relaxed text-[var(--text-muted)]">按学习路径精选，不展示未经统计的“热度”或虚构使用量。</p>
+          </div>
+          <div className="grid gap-3 md:grid-cols-3">
+            {RECOMMENDED.map((item) => {
+              const lab = LABS.find((candidate) => candidate.slug === item.slug)!;
+              return (
+                <Link key={item.slug} href={`/labs/${lab.slug}`} onMouseEnter={() => setActiveLabSlug(lab.slug)} onFocus={() => setActiveLabSlug(lab.slug)} className="group flex min-w-0 items-start gap-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 transition-colors hover:border-[var(--accent)]">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[var(--bg-subtle)] text-[var(--accent-text)]"><FlaskConical className="h-4 w-4" /></span>
+                  <span className="min-w-0 flex-1"><span className="block font-mono text-[9px] text-[var(--text-muted)]">{item.label} · {lab.number}</span><span className="mt-1 block text-sm font-semibold group-hover:text-[var(--accent-text)]">{lab.chineseTitle}</span><span className="mt-1 block text-[10px] leading-relaxed text-[var(--text-secondary)]">{item.detail}</span></span>
+                  <ArrowRight className="mt-1 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--accent)]" />
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+
+        <div id="playground-labs" className="space-y-10 scroll-mt-20">
+          {CATEGORIES.map((category) => {
+            const meta = CATEGORY_META[category];
+            const CategoryIcon = meta.icon;
+            const categoryLabs = LABS.filter((lab) => lab.category === category);
+            return (
+              <section key={category} aria-labelledby={`category-${category}`}>
+                <div className="mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-[var(--border-default)] pb-3">
+                  <div>
+                    <div className="mb-1 flex items-center gap-2 font-mono text-[9px] font-semibold tracking-[0.15em] text-[var(--text-muted)]"><CategoryIcon className="h-3.5 w-3.5 text-[var(--accent)]" /> {meta.eyebrow} · {categoryLabs.length} LABS</div>
+                    <h2 id={`category-${category}`} className="text-lg font-semibold tracking-tight">{meta.title}</h2>
+                    <p className="mt-1 text-xs text-[var(--text-secondary)]">{meta.description}</p>
+                  </div>
+                  <span className="font-mono text-[9px] text-[var(--text-muted)]">REAL COMPUTATION / EXPLICITLY LABELED SIMULATION</span>
+                </div>
+                <div className={`grid gap-3 ${categoryLabs.length === 2 ? "lg:grid-cols-2" : "md:grid-cols-2 xl:grid-cols-3"}`}>
+                  {categoryLabs.map((lab) => {
+                    const Icon = lab.icon;
+                    const selected = activeLabSlug === lab.slug;
+                    return (
+                      <article key={lab.slug} className={`group flex min-w-0 flex-col overflow-hidden rounded-xl border bg-[var(--bg-surface)] transition-colors ${selected ? "border-[var(--accent)] shadow-[var(--shadow-card-value)]" : "border-[var(--border-default)] hover:border-[var(--border-strong)]"}`}>
+                        <button type="button" onClick={() => setActiveLabSlug(lab.slug)} aria-pressed={selected} className="flex items-start justify-between gap-3 border-b border-[var(--border-default)] px-4 py-3 text-left">
+                          <span className="flex min-w-0 items-start gap-3">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--accent-text)]"><Icon className="h-4 w-4" /></span>
+                            <span className="min-w-0"><span className="block font-mono text-[9px] font-semibold tracking-[0.12em] text-[var(--text-muted)]">LAB {lab.number} · {lab.title.toUpperCase()}</span><span className="mt-1 block text-sm font-semibold group-hover:text-[var(--accent-text)]">{lab.chineseTitle}</span></span>
+                          </span>
+                          {selected && <span className="mt-1 flex shrink-0 items-center gap-1 text-[9px] font-medium text-[var(--success)]"><Check className="h-3 w-3" /> 预览中</span>}
+                        </button>
+                        <div className="p-3"><LabPreview slug={lab.slug} /></div>
+                        <div className="flex flex-1 flex-col px-4 pb-4">
+                          <p className="min-h-[42px] text-[11px] leading-relaxed text-[var(--text-secondary)]">{lab.summary}</p>
+                          <div className="mt-2 flex flex-wrap gap-1.5"><span className="rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1 text-[9px] text-[var(--text-secondary)]">{lab.focus}</span><span className="rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1 text-[9px] text-[var(--text-muted)]">{lab.mode}</span></div>
+                          <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--border-default)] pt-3">
+                            <Link href={`/knowledge/${lab.related}`} className="text-[9px] text-[var(--text-muted)] hover:text-[var(--accent-text)]">关联原理 →</Link>
+                            <Link href={`/labs/${lab.slug}`} className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 py-2 text-[10px] font-semibold text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]">打开实验 <ArrowRight className="h-3 w-3" /></Link>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+
+        <section id="experiment-records" className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <div className="mb-1 flex items-center gap-2 font-mono text-[9px] font-semibold tracking-[0.15em] text-[var(--text-muted)]"><History className="h-3.5 w-3.5 text-[var(--accent)]" /> MY PLAYGROUND</div>
+              <h2 className="text-lg font-semibold">最近实验记录与已保存实验</h2>
+            </div>
+            <span className="inline-flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]"><Clock3 className="h-3.5 w-3.5" /> 参数、输入、输出指标与时间</span>
+          </div>
+          {!user ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] p-4">
+              <div><div className="text-sm font-medium">登录后同步你的实验记录</div><p className="mt-1 text-[10px] text-[var(--text-muted)]">公开实验仍可直接使用；保存记录只会对当前登录账户可见。</p></div>
+              <button type="button" onClick={() => setAuthOpen(true)} className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-[10px] font-semibold hover:border-[var(--accent)]">登录 / 注册</button>
+            </div>
+          ) : visibleRunsLoading ? (
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map((item) => <div key={item} className="h-24 animate-pulse rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)]" />)}</div>
+          ) : visibleRuns.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] p-6 text-center">
+              <p className="text-sm font-medium">还没有保存的运行记录</p>
+              <p className="mt-1 text-[10px] text-[var(--text-muted)]">进入任一实验室运行并保存，记录会出现在这里。</p>
+              <Link href="/labs/transformer" className="mt-3 inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--accent-text)]">从 Transformer 开始 <ArrowRight className="h-3 w-3" /></Link>
+            </div>
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+              {visibleRuns.map((run) => {
+                const learningNote = typeof run.inputJson.learningNote === "string" ? run.inputJson.learningNote : "";
+                return (
+                  <article key={run.id} className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3">
+                    <div className="flex items-start justify-between gap-2"><div className="min-w-0"><div className="truncate text-xs font-semibold">{run.title}</div><div className="mt-1 text-[9px] text-[var(--text-muted)]">{run.experimentName} · {formatRelativeDate(run.createdAt)}</div></div><span className="shrink-0 rounded border border-[var(--border-default)] px-1.5 py-0.5 font-mono text-[8px] text-[var(--text-muted)]">{run.mode}</span></div>
+                    {learningNote && <p className="mt-2 line-clamp-2 text-[9px] leading-relaxed text-[var(--text-secondary)]">备注：{learningNote}</p>}
+                    <div className="mt-3 flex items-center justify-between gap-2"><span className="font-mono text-[9px] text-[var(--text-muted)]">{run.durationMs} ms · run #{run.id}</span><button type="button" onClick={() => { downloadRun(run); toast("实验记录 JSON 已导出", "success"); }} aria-label={`导出实验记录 ${run.title}`} className="rounded border border-[var(--border-default)] px-2 py-1 text-[9px] text-[var(--text-secondary)] hover:border-[var(--accent)]">导出 JSON</button></div>
+                    <Link href={`/labs/${run.experimentSlug}?restoreRun=${run.id}`} className="mt-2 inline-flex items-center gap-1 text-[9px] font-semibold text-[var(--accent-text)]">恢复配置并打开 <ArrowRight className="h-3 w-3" /></Link>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </main>
     </div>
   );
 }

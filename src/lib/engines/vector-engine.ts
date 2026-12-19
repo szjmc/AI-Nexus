@@ -18,6 +18,8 @@ export interface VectorDocPoint {
   vector: number[];
   pca2d: [number, number];
   pca3d: [number, number, number];
+  tsne2d: [number, number];
+  umap2d: [number, number];
   cosine: number;
   euclidean: number;
   dot: number;
@@ -130,6 +132,152 @@ function computePCA(vectors: number[][], components = 3): { projected: number[][
   );
   const ratios = eigVals.map((ev) => Number(((ev / totalVar) * 100).toFixed(1)));
   return { projected, ratios };
+}
+
+function normalizeProjection(points: [number, number][]): [number, number][] {
+  if (!points.length) return [];
+  const xs = points.map(([x]) => x);
+  const ys = points.map(([, y]) => y);
+  const minX = Math.min(...xs), maxX = Math.max(...xs);
+  const minY = Math.min(...ys), maxY = Math.max(...ys);
+  const spanX = Math.max(1e-8, maxX - minX);
+  const spanY = Math.max(1e-8, maxY - minY);
+  return points.map(([x, y]) => [Number(((x - minX) / spanX).toFixed(5)), Number(((y - minY) / spanY).toFixed(5))]);
+}
+
+/** Exact small-N t-SNE using pairwise distances and a deterministic, seeded-free initialization. */
+function computeTsne(vectors: number[][], iterations = 240): [number, number][] {
+  const n = vectors.length;
+  if (n <= 1) return vectors.map(() => [0.5, 0.5]);
+  const distances = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => {
+    if (i === j) return 0;
+    let sum = 0;
+    for (let d = 0; d < vectors[i].length; d++) sum += (vectors[i][d] - vectors[j][d]) ** 2;
+    return sum;
+  }));
+  const targetEntropy = Math.log(Math.min(4, n - 1));
+  const conditionals = Array.from({ length: n }, () => new Array(n).fill(0));
+  for (let i = 0; i < n; i++) {
+    let beta = 1;
+    let lower = -Infinity;
+    let upper = Infinity;
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const row = distances[i].map((distance, j) => j === i ? 0 : Math.exp(-distance * beta));
+      const total = row.reduce((sum, value) => sum + value, 0) || 1e-12;
+      const entropy = Math.log(total) + beta * row.reduce((sum, value, j) => sum + value * distances[i][j], 0) / total;
+      const difference = entropy - targetEntropy;
+      if (Math.abs(difference) < 1e-5) break;
+      if (difference > 0) {
+        lower = beta;
+        beta = Number.isFinite(upper) ? (beta + upper) / 2 : beta * 2;
+      } else {
+        upper = beta;
+        beta = Number.isFinite(lower) ? (beta + lower) / 2 : beta / 2;
+      }
+    }
+    const row = distances[i].map((distance, j) => j === i ? 0 : Math.exp(-distance * beta));
+    const total = row.reduce((sum, value) => sum + value, 0) || 1e-12;
+    for (let j = 0; j < n; j++) conditionals[i][j] = row[j] / total;
+  }
+  const probabilities = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (conditionals[i][j] + conditionals[j][i]) / (2 * n)));
+  let positions: [number, number][] = Array.from({ length: n }, (_, i) => [Math.sin((i + 1) * 2.13) * 0.01, Math.cos((i + 1) * 1.71) * 0.01]);
+  let velocity: [number, number][] = Array.from({ length: n }, () => [0, 0]);
+  let gains: [number, number][] = Array.from({ length: n }, () => [1, 1]);
+
+  for (let iteration = 0; iteration < iterations; iteration++) {
+    const qNumerators = Array.from({ length: n }, () => new Array(n).fill(0));
+    let qTotal = 0;
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const dx = positions[i][0] - positions[j][0];
+      const dy = positions[i][1] - positions[j][1];
+      const q = 1 / (1 + dx * dx + dy * dy);
+      qNumerators[i][j] = q;
+      qNumerators[j][i] = q;
+      qTotal += 2 * q;
+    }
+    const gradients: [number, number][] = Array.from({ length: n }, () => [0, 0]);
+    const exaggeration = iteration < 50 ? 4 : 1;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      if (i === j) continue;
+      const q = qNumerators[i][j] / Math.max(qTotal, 1e-12);
+      const coefficient = 4 * (probabilities[i][j] * exaggeration - q) * qNumerators[i][j];
+      gradients[i][0] += coefficient * (positions[i][0] - positions[j][0]);
+      gradients[i][1] += coefficient * (positions[i][1] - positions[j][1]);
+    }
+    const momentum = iteration < 100 ? 0.5 : 0.8;
+    for (let i = 0; i < n; i++) {
+      for (let axis = 0; axis < 2; axis++) {
+        const changedDirection = Math.sign(gradients[i][axis]) !== Math.sign(velocity[i][axis]);
+        gains[i][axis] = Math.max(0.01, changedDirection ? gains[i][axis] + 0.2 : gains[i][axis] * 0.8);
+        velocity[i][axis] = momentum * velocity[i][axis] - 18 * gains[i][axis] * gradients[i][axis];
+        positions[i][axis] = Math.max(-40, Math.min(40, positions[i][axis] + velocity[i][axis]));
+      }
+    }
+    const meanX = positions.reduce((sum, point) => sum + point[0], 0) / n;
+    const meanY = positions.reduce((sum, point) => sum + point[1], 0) / n;
+    positions = positions.map(([x, y]) => [x - meanX, y - meanY]);
+  }
+  return normalizeProjection(positions);
+}
+
+/** Small-N UMAP-style projection: fuzzy kNN memberships followed by cross-entropy layout optimization. */
+function computeUmap(vectors: number[][], initial: number[][], epochs = 160): [number, number][] {
+  const n = vectors.length;
+  if (n <= 1) return vectors.map(() => [0.5, 0.5]);
+  const distances = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => {
+    if (i === j) return 0;
+    let sum = 0;
+    for (let d = 0; d < vectors[i].length; d++) sum += (vectors[i][d] - vectors[j][d]) ** 2;
+    return Math.sqrt(sum);
+  }));
+  const k = Math.min(5, n - 1);
+  const directed = Array.from({ length: n }, () => new Array(n).fill(0));
+  for (let i = 0; i < n; i++) {
+    const neighbors = distances[i].map((distance, j) => ({ distance, j })).filter(({ j }) => j !== i).sort((a, b) => a.distance - b.distance).slice(0, k);
+    const rho = neighbors.find(({ distance }) => distance > 1e-6)?.distance ?? 0;
+    const target = Math.log2(k);
+    let lo = 1e-4, hi = Math.max(1, ...neighbors.map(({ distance }) => distance)) * 8;
+    for (let attempt = 0; attempt < 32; attempt++) {
+      const sigma = (lo + hi) / 2;
+      const membershipSum = neighbors.reduce((sum, neighbor) => sum + Math.exp(-Math.max(0, neighbor.distance - rho) / sigma), 0);
+      if (membershipSum > target) hi = sigma;
+      else lo = sigma;
+    }
+    const sigma = Math.max(1e-5, (lo + hi) / 2);
+    for (const neighbor of neighbors) directed[i][neighbor.j] = Math.exp(-Math.max(0, neighbor.distance - rho) / sigma);
+  }
+  const graph = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => {
+    const a = directed[i][j], b = directed[j][i];
+    return a + b - a * b;
+  }));
+  let positions: [number, number][] = initial.map((point) => [point[0] ?? 0, point[1] ?? 0]);
+  const meanX = positions.reduce((sum, point) => sum + point[0], 0) / n;
+  const meanY = positions.reduce((sum, point) => sum + point[1], 0) / n;
+  positions = positions.map(([x, y]) => [(x - meanX) * 2, (y - meanY) * 2]);
+  const a = 1.5769, b = 0.895;
+  for (let epoch = 0; epoch < epochs; epoch++) {
+    const learningRate = 0.06 * (1 - epoch / epochs) + 0.005;
+    const delta: [number, number][] = Array.from({ length: n }, () => [0, 0]);
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const dx = positions[i][0] - positions[j][0];
+      const dy = positions[i][1] - positions[j][1];
+      const distance2 = dx * dx + dy * dy + 1e-3;
+      const edge = graph[i][j];
+      const attraction = 2 * a * b * Math.pow(distance2, b - 1) / (1 + a * Math.pow(distance2, b)) * edge;
+      const repulsion = -2 * b / (distance2 * (1 + a * Math.pow(distance2, b))) * (1 - edge) * 0.05;
+      const gx = (attraction + repulsion) * dx;
+      const gy = (attraction + repulsion) * dy;
+      delta[i][0] += gx;
+      delta[i][1] += gy;
+      delta[j][0] -= gx;
+      delta[j][1] -= gy;
+    }
+    positions = positions.map(([x, y], index) => [
+      Math.max(-40, Math.min(40, x - learningRate * delta[index][0])),
+      Math.max(-40, Math.min(40, y - learningRate * delta[index][1])),
+    ]);
+  }
+  return normalizeProjection(positions);
 }
 
 function buildHnswDemo(points: VectorDocPoint[], queryVec: number[]) {
@@ -283,6 +431,8 @@ export function runVectorLab(
 
   const allVecs = [queryVec, ...docVecs];
   const { projected, ratios } = computePCA(allVecs, 3);
+  const tsneProjection = computeTsne(allVecs);
+  const umapProjection = computeUmap(allVecs, projected);
 
   const queryPoint: VectorDocPoint = {
     id: "Q",
@@ -292,6 +442,8 @@ export function runVectorLab(
     vector: queryVec,
     pca2d: [projected[0]?.[0] ?? 0, projected[0]?.[1] ?? 0],
     pca3d: [projected[0]?.[0] ?? 0, projected[0]?.[1] ?? 0, projected[0]?.[2] ?? 0],
+    tsne2d: tsneProjection[0] ?? [0.5, 0.5],
+    umap2d: umapProjection[0] ?? [0.5, 0.5],
     cosine: 1,
     euclidean: 0,
     dot: Number(dotProduct(queryVec, queryVec).toFixed(4)),
@@ -307,7 +459,10 @@ export function runVectorLab(
       vector: v,
       pca2d: [p[0], p[1]],
       pca3d: [p[0], p[1], p[2]],
+      tsne2d: tsneProjection[idx + 1] ?? [0.5, 0.5],
+      umap2d: umapProjection[idx + 1] ?? [0.5, 0.5],
       cosine: Number(cosineSimilarity(queryVec, v).toFixed(4)),
+
       euclidean: Number(euclideanDistance(queryVec, v).toFixed(4)),
       dot: Number(dotProduct(queryVec, v).toFixed(4)),
     };
@@ -335,7 +490,7 @@ export function runVectorLab(
   return {
     model: model.name,
     dim: model.dim,
-    modeNote: "Embedding 由确定性中英文语义子空间+特征哈希教学模型生成；PCA 降维、余弦/欧氏/点积及 HNSW 图搜索均为真实数学计算。",
+    modeNote: "Embedding 为确定性教学模拟（非真实模型服务输出）；PCA、精确小样本 t-SNE、基于模糊 kNN 图的 UMAP 教学投影、余弦/欧氏/点积与 HNSW 搜索均由本地计算生成。",
     queryPoint,
     points,
     topKIds,

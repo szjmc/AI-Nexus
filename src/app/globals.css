@@ -1,113 +1,398 @@
+@import "@fontsource-variable/noto-sans-sc/wght.css";
 @import "tailwindcss";
 @import "katex/dist/katex.min.css";
 @import "@xyflow/react/dist/style.css";
+@import "./knowledge-graph.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * AI Nexus semantic design tokens.
+ * Components consume semantic tokens (or the compatibility aliases below)
+ * rather than hard-coded theme-specific surface colors. Surface layers stay
+ * low-contrast: L0 page, L1 region, L2 card, and L3 overlay.
+ */
 :root {
-  --bg-canvas: #f7f8fa;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f1f3f7;
-  --bg-elevated: #ffffff;
-  --bg-code: #0e1523;
-  --text-primary: #20242c;
-  --text-secondary: #697386;
-  --text-muted: #929aa8;
-  --border-default: #e7eaf0;
-  --border-strong: #dde1e8;
-  --divider: #eceef2;
-  --accent: #315eab;
-  --accent-hover: #284e8f;
-  --accent-soft: #eef3fb;
-  --accent-text: #315eab;
-  --success: #25865a;
-  --success-soft: #e7f4ed;
-  --warning: #b7791f;
-  --warning-soft: #fdf3e2;
-  --error: #c44545;
-  --error-soft: #fdeaec;
-  --shadow-card-value: 0 1px 2px rgba(32, 36, 44, 0.05);
+  color-scheme: light;
+
+  /* Radius scale shared by cards, controls, and overlays */
+  --radius-xs: 0.1875rem;
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+
+  /* L0–L3 surfaces and inset */
+  --surface-page: #f3f5f2;
+  --surface-region: #f8f9f7;
+  --surface-card: #ffffff;
+  --surface-overlay: #ffffff;
+  --surface-inset: #edf0ec;
+  --surface-hover: #f0f3ef;
+  --background: var(--surface-page);
+  --foreground: #222722;
+  --surface: var(--surface-card);
+  --surface-secondary: var(--surface-inset);
+  --surface-tertiary: #e5e9e4;
+  --border: #e0e4df;
+  --border-strong: #c9d0c9;
+  --muted: var(--surface-region);
+  --muted-foreground: #606a62;
+  --text-secondary: #515a52;
+
+  /* Brand and interaction */
+  --accent: #b94d3b;
+  --accent-hover: #a64031;
+  --accent-text: #a34232;
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+  --accent-foreground: #ffffff;
+  --focus-ring: #bb5747;
+  --overlay-backdrop: rgba(26, 31, 27, 0.34);
+  --shadow-card-value: 0 1px 1px rgba(28, 35, 29, 0.045);
+  --shadow-float-value: 0 10px 28px rgba(28, 35, 29, 0.14);
+  --home-hero-wash: color-mix(in srgb, var(--accent) 7%, transparent);
+  --home-grid-line: color-mix(in srgb, var(--border-strong) 48%, transparent);
+
+  /* Status and mastery */
+  --success: #2e704e;
+  --success-soft: #e9f2ec;
+  --success-action: #2e704e;
+  --success-action-hover: #245b40;
+  --warning: #895e20;
+  --warning-soft: #f7f0e4;
+  --info: #365f78;
+  --danger: #a94745;
+  --danger-soft: #f7ebeb;
+  --danger-action: #a94745;
+  --danger-action-hover: #8f3938;
+  --status-neutral: #737d75;
+  --status-beginner: #2e704e;
+  --status-beginner-soft: #e9f2ec;
+  --status-intermediate: #356f98;
+  --status-intermediate-soft: #eaf2f7;
+  --status-advanced: #895e20;
+  --status-advanced-soft: #f7f0e4;
+  --status-expert: #a34b58;
+  --status-expert-soft: #f7ecee;
+  --mastery-aware: #2f708d;
+  --mastery-aware-soft: #eaf3f7;
+  --mastery-understood: #4a679b;
+  --mastery-understood-soft: #edf0f8;
+  --mastery-implementable: #356e6a;
+  --mastery-implementable-soft: #eaf3f1;
+  --mastery-production: #2e704e;
+  --mastery-production-soft: #e9f2ec;
+  --mastery-teachable: #765b96;
+  --mastery-teachable-soft: #f1edf6;
+
+  /* Domain identity colors */
+  --domain-math: #6d7e91;
+  --domain-ml: #39799f;
+  --domain-dl: #4d75bb;
+  --domain-llm: #615eae;
+  --domain-training: #8067a8;
+  --domain-prompt: #2c7a73;
+  --domain-rag: #388364;
+  --domain-agent: #a26935;
+  --domain-mcp: #2e7b94;
+  --domain-nl2sql: #696fa9;
+  --domain-multimodal: #aa5366;
+  --domain-inference: #ad6c36;
+  --domain-llmops: #43805c;
+
+  /* Knowledge graph relationship and state colors */
+  --relation-prerequisite: #426bb4;
+  --relation-next: #287c9c;
+  --relation-component: #3b8063;
+  --relation-evolution: #785e9e;
+  --relation-alternative: #a85350;
+  --relation-comparison: #a56d2e;
+  --relation-framework: #337c75;
+  --relation-application: #5d68a9;
+  --relation-dependency: #737d85;
+  --graph-learned: #3d805e;
+  --graph-path: #ae6b34;
+  --graph-selected: #426db4;
+
+  /* Shared chart palette */
+  --chart-grid: #e1e5e0;
+  --chart-1: #b94d3b;
+  --chart-2: #58765d;
+  --chart-3: #b7833d;
+  --chart-4: #537fa1;
+  --chart-5: #8a6c92;
+  --chart-6: #55817d;
+
+  /* Code and editor surfaces */
+  --code-background: #ecefec;
+  --code-foreground: #252a26;
+  --code-header: #e3e8e3;
+  --code-line: #606a62;
+  --code-keyword: #73527f;
+  --code-string: #2f6f52;
+  --code-number: #94602d;
+  --code-comment: #606a62;
+  --terminal-background: var(--code-background);
+  --terminal-foreground: var(--code-foreground);
+  --terminal-muted: var(--code-comment);
+  --terminal-success: var(--success);
+  --terminal-error: var(--danger);
+
+  /* Compatibility aliases for existing product surfaces. */
+  --bg-canvas: var(--surface-page);
+  --bg-region: var(--surface-region);
+  --bg-surface: var(--surface-card);
+  --bg-subtle: var(--surface-inset);
+  --bg-hover: var(--surface-hover);
+  --bg-elevated: var(--surface-overlay);
+  --bg-code: var(--code-background);
+  --text-primary: var(--foreground);
+  --text-muted: var(--muted-foreground);
+  --border-default: var(--border);
+  --divider: var(--border);
+  --error: var(--danger);
+  --error-soft: var(--danger-soft);
 }
 
 .dark {
-  --bg-canvas: #0f141c;
-  --bg-surface: #151c26;
-  --bg-subtle: #1b2230;
-  --bg-elevated: #1a2230;
-  --bg-code: #0b111c;
-  --text-primary: #e7ebf1;
-  --text-secondary: #b4bcc7;
-  --text-muted: #8892a0;
-  --border-default: #232c3a;
-  --border-strong: #2d3748;
-  --divider: #212a38;
-  --accent: #8faee6;
-  --accent-hover: #a8c1ef;
-  --accent-soft: rgba(126, 162, 232, 0.14);
-  --accent-text: #a9c3f0;
-  --success: #55c48c;
-  --success-soft: rgba(85, 196, 140, 0.12);
-  --warning: #e0a458;
-  --warning-soft: rgba(224, 164, 88, 0.12);
-  --error: #ef7a7a;
-  --error-soft: rgba(239, 122, 122, 0.12);
-  --shadow-card-value: 0 1px 2px rgba(0, 0, 0, 0.4);
+  color-scheme: dark;
+
+  /* L0–L3 surfaces and inset */
+  --surface-page: #0d1011;
+  --surface-region: #121617;
+  --surface-card: #181c1d;
+  --surface-overlay: #202526;
+  --surface-inset: #141819;
+  --surface-hover: #202627;
+  --background: var(--surface-page);
+  --foreground: #edf0ed;
+  --surface: var(--surface-card);
+  --surface-secondary: var(--surface-inset);
+  --surface-tertiary: #252c2d;
+  --border: #2b3232;
+  --border-strong: #414a49;
+  --muted: var(--surface-region);
+  --muted-foreground: #9aa49d;
+  --text-secondary: #c1c8c2;
+
+  /* Brand and interaction */
+  --accent: #bd5140;
+  --accent-hover: #a64031;
+  --accent-text: #ff9c8a;
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --accent-foreground: #ffffff;
+  --focus-ring: #f38f7d;
+  --overlay-backdrop: rgba(0, 0, 0, 0.58);
+  --shadow-card-value: none;
+  --shadow-float-value: 0 16px 36px rgba(0, 0, 0, 0.38);
+  --home-hero-wash: color-mix(in srgb, var(--accent) 13%, transparent);
+  --home-grid-line: color-mix(in srgb, var(--border-strong) 54%, transparent);
+
+  /* Status and mastery */
+  --success: #8bc99e;
+  --success-soft: rgba(66, 132, 86, 0.17);
+  --success-action: #2c704c;
+  --success-action-hover: #357e54;
+  --warning: #e2bb7e;
+  --warning-soft: rgba(177, 127, 51, 0.17);
+  --info: #8dbde0;
+  --danger: #f0928b;
+  --danger-soft: rgba(171, 65, 62, 0.17);
+  --danger-action: #93413f;
+  --danger-action-hover: #8e3f3c;
+  --status-neutral: #a0aaa2;
+  --status-beginner: #8bc99e;
+  --status-beginner-soft: rgba(66, 132, 86, 0.17);
+  --status-intermediate: #91bfdf;
+  --status-intermediate-soft: rgba(61, 119, 161, 0.19);
+  --status-advanced: #e2bb7e;
+  --status-advanced-soft: rgba(177, 127, 51, 0.17);
+  --status-expert: #e69aa7;
+  --status-expert-soft: rgba(161, 67, 83, 0.2);
+  --mastery-aware: #89c6dc;
+  --mastery-aware-soft: rgba(48, 119, 145, 0.19);
+  --mastery-understood: #a2b8eb;
+  --mastery-understood-soft: rgba(74, 101, 161, 0.2);
+  --mastery-implementable: #8bc9bf;
+  --mastery-implementable-soft: rgba(53, 128, 114, 0.19);
+  --mastery-production: #8bc99e;
+  --mastery-production-soft: rgba(66, 132, 86, 0.17);
+  --mastery-teachable: #c2a5df;
+  --mastery-teachable-soft: rgba(114, 81, 151, 0.2);
+
+  /* Domain identity colors */
+  --domain-math: #9fb1c4;
+  --domain-ml: #83bce0;
+  --domain-dl: #99b8f4;
+  --domain-llm: #b5acf4;
+  --domain-training: #c6a9ea;
+  --domain-prompt: #7fd1c7;
+  --domain-rag: #83c9a3;
+  --domain-agent: #e3ae75;
+  --domain-mcp: #85c8df;
+  --domain-nl2sql: #aeb3ef;
+  --domain-multimodal: #e6a0b0;
+  --domain-inference: #e6ad78;
+  --domain-llmops: #91cfa6;
+
+  /* Knowledge graph relationship and state colors */
+  --relation-prerequisite: #8eacf0;
+  --relation-next: #7dc9e0;
+  --relation-component: #8bcfa6;
+  --relation-evolution: #c1a4e7;
+  --relation-alternative: #ee9690;
+  --relation-comparison: #e6ba7c;
+  --relation-framework: #81d0c7;
+  --relation-application: #aeb5f0;
+  --relation-dependency: #a7b0b3;
+  --graph-learned: #8bc99e;
+  --graph-path: #e5a56d;
+  --graph-selected: #9ab8f2;
+
+  /* Shared chart palette */
+  --chart-grid: #303839;
+  --chart-1: #f38a76;
+  --chart-2: #91cba2;
+  --chart-3: #e1b56f;
+  --chart-4: #8dbde0;
+  --chart-5: #c4a0d8;
+  --chart-6: #7bc9c0;
+
+  /* Code and editor surfaces */
+  --code-background: #111516;
+  --code-foreground: #e7ebe7;
+  --code-header: #191f20;
+  --code-line: #929d95;
+  --code-keyword: #c8a6d6;
+  --code-string: #98d0ad;
+  --code-number: #e1b681;
+  --code-comment: #98a098;
+  --terminal-background: var(--code-background);
+  --terminal-foreground: var(--code-foreground);
+  --terminal-muted: var(--code-comment);
+  --terminal-success: var(--success);
+  --terminal-error: var(--danger);
+
+  --bg-canvas: var(--surface-page);
+  --bg-region: var(--surface-region);
+  --bg-surface: var(--surface-card);
+  --bg-subtle: var(--surface-inset);
+  --bg-hover: var(--surface-hover);
+  --bg-elevated: var(--surface-overlay);
+  --bg-code: var(--code-background);
+  --text-primary: var(--foreground);
+  --text-muted: var(--muted-foreground);
+  --border-default: var(--border);
+  --divider: var(--border);
+  --error: var(--danger);
+  --error-soft: var(--danger-soft);
 }
 
 @theme inline {
-  --font-sans: var(--font-inter), var(--font-noto-sc), ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans: Inter, "Noto Sans SC Variable", "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 * {
-  border-color: var(--border-default);
+  border-color: var(--border);
 }
 
 html {
+  min-height: 100%;
   scroll-behavior: smooth;
-  background-color: var(--bg-canvas);
-  color: var(--text-primary);
+  background-color: var(--background);
+  color: var(--foreground);
 }
 
 body {
-  background-color: var(--bg-canvas);
-  color: var(--text-primary);
+  min-height: 100vh;
+  background-color: var(--background);
+  color: var(--foreground);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
+button, input, textarea, select {
+  color-scheme: inherit;
+}
+
+input[type="range"], input[type="checkbox"], input[type="radio"] {
+  accent-color: var(--accent);
+}
+
 ::selection {
-  background: rgba(49, 94, 171, 0.18);
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
 /* Subtle engineering background helpers */
 .bg-tech-dots {
   background-size: 18px 18px;
-  background-image: radial-gradient(var(--border-strong) 0.8px, transparent 0.8px);
+  background-image: radial-gradient(var(--border-strong) 0.7px, transparent 0.7px);
 }
 
-/* Surface helpers */
-.nx-canvas { background-color: var(--bg-canvas); }
-.nx-surface { background-color: var(--bg-surface); }
-.nx-subtle { background-color: var(--bg-subtle); }
-.nx-elevated { background-color: var(--bg-elevated); }
+/* Semantic surface and shared component helpers */
+.nx-canvas { background-color: var(--surface-page); }
+.nx-region { background-color: var(--surface-region); }
+.nx-surface, .nx-card { background-color: var(--surface-card); }
+.nx-subtle, .nx-inset { background-color: var(--surface-inset); }
+.nx-elevated, .nx-overlay { background-color: var(--surface-overlay); }
+.nx-card { border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.nx-overlay { border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-float-value); }
+.nx-drawer { background-color: var(--surface-overlay); box-shadow: var(--shadow-float-value); }
+.nx-backdrop { background-color: var(--overlay-backdrop); backdrop-filter: blur(2px); }
+.nx-state-success { border-color: color-mix(in srgb, var(--success) 30%, transparent); background-color: var(--success-soft); color: var(--success); }
+.nx-state-warning { border-color: color-mix(in srgb, var(--warning) 30%, transparent); background-color: var(--warning-soft); color: var(--warning); }
+.nx-state-error { border-color: color-mix(in srgb, var(--danger) 30%, transparent); background-color: var(--danger-soft); color: var(--danger); }
+.nx-state-info { border-color: color-mix(in srgb, var(--chart-4) 28%, transparent); background-color: color-mix(in srgb, var(--chart-4) 10%, transparent); color: var(--info); }
+.nx-text-success { color: var(--success); }
+.nx-text-warning { color: var(--warning); }
+.nx-text-error { color: var(--danger); }
+.nx-text-info { color: var(--info); }
+.nx-code-badge { background-color: var(--foreground); color: var(--surface-card); }
+.nx-chart-chip-4 { color: var(--text-secondary); background-color: color-mix(in srgb, var(--chart-4) 14%, var(--surface-card)); border: 1px solid color-mix(in srgb, var(--chart-4) 28%, transparent); }
+.nx-chart-chip-5 { color: var(--text-secondary); background-color: color-mix(in srgb, var(--chart-5) 14%, var(--surface-card)); border: 1px solid color-mix(in srgb, var(--chart-5) 28%, transparent); }
+
+/* Product homepage surfaces; all color values resolve through the light/dark semantic tokens above. */
+.nx-home-hero {
+  background-image:
+    radial-gradient(ellipse at 82% 16%, var(--home-hero-wash), transparent 42%),
+    linear-gradient(118deg, var(--surface-region), var(--surface-page));
+}
+.nx-home-grid {
+  background-image: radial-gradient(var(--home-grid-line) 0.65px, transparent 0.65px);
+  background-size: 18px 18px;
+}
+.nx-home-card {
+  box-shadow: var(--shadow-card-value);
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+.nx-home-card:hover {
+  box-shadow: var(--shadow-float-value);
+  transform: translateY(-1px);
+}
+.nx-home-section { scroll-margin-top: 76px; }
+@media (prefers-reduced-motion: reduce) {
+  .nx-home-card { transition: none; }
+  .nx-home-card:hover { transform: none; }
+}
+
+/* Keyboard focus is visible on every shared interactive surface. */
+:where(a, button, input, textarea, select, [role="button"], [tabindex]):focus-visible {
+  outline: 2px solid var(--focus-ring) !important;
+  outline-offset: 2px;
+}
+button:disabled, input:disabled, textarea:disabled, select:disabled { cursor: not-allowed; opacity: 0.62; }
+input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1; }
+select option { background-color: var(--surface-card); color: var(--foreground); }
+button, a { -webkit-tap-highlight-color: transparent; }
 
 /* Scrollbars */
-::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
-  border-radius: 0;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--text-muted);
-}
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 2px; }
+::-webkit-scrollbar-thumb:hover { background: var(--muted-foreground); }
 
 /* Article / document typography */
 .nx-article {
@@ -116,21 +401,21 @@ body {
   color: var(--text-secondary);
 }
 .nx-article p { margin: 0.7rem 0; }
-.nx-article strong { color: var(--text-primary); font-weight: 600; }
-.nx-article em { font-style: normal; color: var(--text-primary); font-weight: 500; }
+.nx-article strong { color: var(--foreground); font-weight: 600; }
+.nx-article em { font-style: normal; color: var(--foreground); font-weight: 500; }
 .nx-article ul, .nx-article ol { margin: 0.6rem 0 0.8rem; }
 .nx-article li { margin: 0.3rem 0; }
 
-.nx-prose-h1 { font-size: 27px; line-height: 1.3; font-weight: 700; color: var(--text-primary); letter-spacing: -0.015em; }
-.nx-prose-h2 { font-size: 19px; line-height: 1.35; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em; }
-.nx-prose-h3 { font-size: 15.5px; line-height: 1.4; font-weight: 650; color: var(--text-primary); }
+.nx-prose-h1 { font-size: 27px; line-height: 1.3; font-weight: 700; color: var(--foreground); letter-spacing: -0.015em; }
+.nx-prose-h2 { font-size: 19px; line-height: 1.35; font-weight: 700; color: var(--foreground); letter-spacing: -0.01em; }
+.nx-prose-h3 { font-size: 15.5px; line-height: 1.4; font-weight: 650; color: var(--foreground); }
 
 .nx-meta-chip {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  border: 1px solid var(--border-default);
-  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  background: var(--surface-secondary);
   color: var(--text-secondary);
   border-radius: 4px;
   padding: 0.1rem 0.5rem;
@@ -146,37 +431,65 @@ body {
   overflow-x: auto;
   overflow-y: hidden;
   padding: 0.85rem 1.05rem;
-  border-radius: 8px;
-  background-color: var(--bg-subtle);
-  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background-color: var(--surface-secondary);
+  border: 1px solid var(--border);
   text-align: center;
 }
-.katex {
-  font-size: 1.06em;
-}
+.katex { font-size: 1.06em; }
 
-/* React Flow */
-.react-flow__node {
-  font-family: var(--font-sans);
+/* React Flow inherits the same tokens as the rest of the workbench. */
+.ai-workflow-canvas {
+  --xy-background-color: var(--bg-canvas);
+  --xy-background-pattern-color: var(--border-default);
+  --xy-edge-stroke: var(--border-strong);
+  --xy-edge-stroke-selected: var(--accent);
+  --xy-edge-label-background-color: var(--bg-surface);
+  --xy-edge-label-color: var(--text-primary);
+  --xy-minimap-background-color: var(--bg-surface);
+  --xy-minimap-mask-background-color: color-mix(in srgb, var(--bg-canvas) 72%, transparent);
+  --xy-minimap-mask-stroke-color: var(--border-strong);
+  --xy-minimap-node-background-color: var(--surface-tertiary);
+  --xy-minimap-node-stroke-color: var(--border-default);
+  --xy-controls-button-background-color: var(--bg-surface);
+  --xy-controls-button-background-color-hover: var(--bg-subtle);
+  --xy-controls-button-color: var(--text-secondary);
+  --xy-controls-button-color-hover: var(--text-primary);
+  --xy-controls-button-border-color: var(--border-default);
+  --xy-controls-box-shadow: none;
+  --xy-node-background-color: var(--bg-surface);
+  --xy-node-color: var(--text-primary);
+  --xy-node-border: 1px solid var(--border-strong);
+  --xy-node-boxshadow-hover: none;
+  --xy-node-boxshadow-selected: 0 0 0 1px var(--accent);
+  --xy-selection-background-color: var(--accent-soft);
+  --xy-selection-border: 1px solid var(--accent);
 }
-.react-flow__background {
-  background-color: var(--bg-surface);
-}
+.react-flow__node { font-family: var(--font-sans); }
+.react-flow__background { background-color: var(--surface); }
 .react-flow__controls button {
-  background-color: var(--bg-elevated);
-  color: var(--text-primary);
-  border-color: var(--border-default);
+  background-color: var(--surface);
+  color: var(--foreground);
+  border-color: var(--border);
 }
-.react-flow__controls button:hover {
-  background-color: var(--bg-subtle);
-}
+.react-flow__controls button:hover { background-color: var(--surface-secondary); }
 .react-flow__minimap {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-default);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
+.react-flow__minimap-mask { fill: color-mix(in srgb, var(--background) 72%, transparent); }
+.react-flow__edge-path { stroke: var(--border-strong); }
+.react-flow__attribution {
+  background-color: var(--surface-card);
+  color: var(--text-muted);
+  border: 1px solid var(--border-default);
+}
+.react-flow__attribution a { color: var(--text-secondary) !important; }
 
-/* Plain utility for card elevation (works in both themes) */
-.shadow-card {
-  box-shadow: var(--shadow-card-value);
+/* Plain utility for card elevation; dark mode intentionally avoids shadows. */
+.shadow-card { box-shadow: var(--shadow-card-value); }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
 }
