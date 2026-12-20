@@ -7,7 +7,7 @@ import { getCurrentUser } from "@/lib/auth";
 
 const schema = z.object({
   taskId: z.number().int().positive(),
-  status: z.enum(["todo", "in_progress", "done"]),
+  status: z.enum(["todo", "in_progress", "paused", "done"]),
   notes: z.string().max(1000).optional(),
   submissionLink: z.string().max(300).optional(),
 });
@@ -15,19 +15,36 @@ const schema = z.object({
 export async function POST(req: Request) {
   try {
     const user = await getCurrentUser();
-    if (!user) return NextResponse.json({ error: "请先登录以保存项目实战进度" }, { status: 401 });
+    if (!user)
+      return NextResponse.json(
+        { error: "请先登录以保存项目实战进度" },
+        { status: 401 },
+      );
     const parsed = schema.safeParse(await req.json());
-    if (!parsed.success) return NextResponse.json({ error: "参数无效" }, { status: 400 });
+    if (!parsed.success)
+      return NextResponse.json({ error: "参数无效" }, { status: 400 });
     const d = parsed.data;
 
-    const task = (await db.select().from(projectTasks).where(eq(projectTasks.id, d.taskId)).limit(1))[0];
-    if (!task) return NextResponse.json({ error: "任务不存在" }, { status: 404 });
+    const task = (
+      await db
+        .select()
+        .from(projectTasks)
+        .where(eq(projectTasks.id, d.taskId))
+        .limit(1)
+    )[0];
+    if (!task)
+      return NextResponse.json({ error: "任务不存在" }, { status: 404 });
 
     const existing = (
       await db
         .select()
         .from(projectProgress)
-        .where(and(eq(projectProgress.userId, user.id), eq(projectProgress.taskId, task.id)))
+        .where(
+          and(
+            eq(projectProgress.userId, user.id),
+            eq(projectProgress.taskId, task.id),
+          ),
+        )
         .limit(1)
     )[0];
 

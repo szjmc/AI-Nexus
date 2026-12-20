@@ -11,3 +11,6 @@ coverage/
 .vercel/
 .tmp-check/
 .DS_Store
+
+.runtime.sqlite*
+.runtime-data/

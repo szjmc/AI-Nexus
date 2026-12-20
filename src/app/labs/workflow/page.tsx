@@ -382,7 +382,7 @@ export default function WorkflowLabPage() {
   );
 
   return (
-    <div className="flex min-h-[calc(100vh-3.5rem)] flex-col bg-[var(--bg-canvas)] lg:h-[calc(100vh-3.5rem)] lg:overflow-hidden">
+    <div className="flex min-h-[calc(100dvh-4rem)] flex-col bg-[var(--bg-canvas)] lg:h-[calc(100dvh-4rem)] lg:overflow-hidden">
       <h1 className="sr-only">Agent 工作流实验室</h1>
       {/* Top Action Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 text-xs">
@@ -463,7 +463,7 @@ export default function WorkflowLabPage() {
           >
             <Background gap={18} size={1} />
             <Controls />
-            <MiniMap pannable zoomable />
+            <MiniMap className="max-sm:max-w-28 max-sm:max-h-20" pannable zoomable />
           </ReactFlow>
         </div>
 

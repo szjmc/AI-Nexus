@@ -92,7 +92,7 @@ const INFERENCE_CONFIG: InferenceConfig = {
 
 function MetricLine({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between gap-3 text-[10px]">
+    <div className="flex items-center justify-between gap-3 text-[11px]">
       <span className="truncate text-[var(--text-muted)]">{label}</span>
       <span className="shrink-0 font-mono tabular-nums text-[var(--text-primary)]">{value}</span>
     </div>
@@ -106,7 +106,7 @@ function TransformerPreview() {
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between text-[10px]">
+      <div className="flex items-center justify-between text-[11px]">
         <span className="font-mono text-[var(--text-muted)]">LAST TOKEN ATTENTION</span>
         <span className="rounded border border-[var(--border-default)] px-1.5 py-0.5 font-mono text-[var(--accent-text)]">softmax(QKᵀ / √d)</span>
       </div>
@@ -116,11 +116,11 @@ function TransformerPreview() {
           const token = trace.tokens[tokenIndex]?.text ?? `T${tokenIndex}`;
           return (
             <div key={`${token}-${idx}`} className="grid grid-cols-[52px_1fr_36px] items-center gap-2">
-              <span className="truncate font-mono text-[10px] text-[var(--text-secondary)]">{token}</span>
+              <span className="truncate font-mono text-[11px] text-[var(--text-secondary)]">{token}</span>
               <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-canvas)]">
                 <div className="h-full rounded-full bg-[var(--chart-4)]" style={{ width: `${Math.max(2, (weight / maxWeight) * 100)}%` }} />
               </div>
-              <span className="text-right font-mono text-[10px] tabular-nums text-[var(--text-muted)]">{weight.toFixed(2)}</span>
+              <span className="text-right font-mono text-[11px] tabular-nums text-[var(--text-muted)]">{weight.toFixed(2)}</span>
             </div>
           );
         })}
@@ -136,15 +136,15 @@ function VectorPreview() {
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between text-[10px]">
+      <div className="flex items-center justify-between text-[11px]">
         <span className="font-mono text-[var(--text-muted)]">QUERY → TOP 3</span>
         <span className="rounded border border-[var(--border-default)] px-1.5 py-0.5 font-mono text-[var(--accent-text)]">cosine · {result.dim}d</span>
       </div>
       {ranked.map((point, idx) => (
         <div key={point.id} className="grid grid-cols-[22px_1fr_42px] items-center gap-2">
-          <span className="font-mono text-[10px] text-[var(--text-muted)]">0{idx + 1}</span>
-          <span className="truncate text-[10px] text-[var(--text-secondary)]">{point.text}</span>
-          <span className="text-right font-mono text-[10px] tabular-nums text-[var(--text-primary)]">{point.cosine.toFixed(3)}</span>
+          <span className="font-mono text-[11px] text-[var(--text-muted)]">0{idx + 1}</span>
+          <span className="truncate text-[11px] text-[var(--text-secondary)]">{point.text}</span>
+          <span className="text-right font-mono text-[11px] tabular-nums text-[var(--text-primary)]">{point.cosine.toFixed(3)}</span>
         </div>
       ))}
       <MetricLine label="HNSW 贪心图搜索" value={`${result.hnsw.steps.length} steps`} />
@@ -161,14 +161,14 @@ function RagPreview() {
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between text-[10px]">
+      <div className="flex items-center justify-between text-[11px]">
         <span className="font-mono text-[var(--text-muted)]">RETRIEVAL PIPELINE</span>
         <span className="rounded border border-[var(--border-default)] px-1.5 py-0.5 font-mono text-[var(--accent-text)]">Hybrid + RRF</span>
       </div>
       <div className="flex items-center gap-1.5">
         {visibleStages.map((stage, idx) => (
           <div key={`${stage.stepIndex}-${stage.stage}`} className="flex min-w-0 flex-1 items-center gap-1.5">
-            <span className="min-w-0 flex-1 truncate rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-1.5 py-1 text-center text-[9px] text-[var(--text-secondary)]" title={stage.stage}>{stage.stage}</span>
+            <span className="min-w-0 flex-1 truncate rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-1.5 py-1 text-center text-[11px] text-[var(--text-secondary)]" title={stage.stage}>{stage.stage}</span>
             {idx < visibleStages.length - 1 && <span className="font-mono text-[var(--text-muted)]">›</span>}
           </div>
         ))}
@@ -186,7 +186,7 @@ function WorkflowPreview() {
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between text-[10px]">
+      <div className="flex items-center justify-between text-[11px]">
         <span className="font-mono text-[var(--text-muted)]">LOCAL WORKFLOW RUN</span>
         <span className={`rounded border px-1.5 py-0.5 font-mono ${result.status === "completed" ? "border-[var(--success)]/30 text-[var(--success)]" : result.status === "failed" ? "border-[var(--danger)]/30 text-[var(--danger)]" : "border-[var(--warning)]/30 text-[var(--warning)]"}`}>
           {result.status}
@@ -195,8 +195,8 @@ function WorkflowPreview() {
       <div className="grid items-center gap-1" style={{ gridTemplateColumns: `repeat(${Math.max(1, result.logs.length)}, minmax(0, 1fr))` }}>
         {result.logs.map((log, idx) => (
           <div key={`${log.nodeId}-${idx}`} className="relative min-w-0 rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-1.5 py-2 text-center">
-            <span className="block truncate text-[9px] text-[var(--text-secondary)]">{log.label}</span>
-            {idx < result.logs.length - 1 && <span className="absolute -right-1.5 top-1/2 z-10 -translate-y-1/2 bg-[var(--bg-subtle)] px-0.5 font-mono text-[10px] text-[var(--accent-text)]">›</span>}
+            <span className="block truncate text-[11px] text-[var(--text-secondary)]">{log.label}</span>
+            {idx < result.logs.length - 1 && <span className="absolute -right-1.5 top-1/2 z-10 -translate-y-1/2 bg-[var(--bg-subtle)] px-0.5 font-mono text-[11px] text-[var(--accent-text)]">›</span>}
           </div>
         ))}
       </div>
@@ -211,17 +211,17 @@ function FinetunePreview() {
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between text-[10px]">
+      <div className="flex items-center justify-between text-[11px]">
         <span className="font-mono text-[var(--text-muted)]">QLoRA VRAM ESTIMATE</span>
         <span className="rounded border border-[var(--border-default)] px-1.5 py-0.5 font-mono text-[var(--accent-text)]">{result.model.name}</span>
       </div>
       {result.comparison.map((item) => (
         <div key={item.method} className="grid grid-cols-[42px_1fr_48px] items-center gap-2">
-          <span className="font-mono text-[10px] text-[var(--text-secondary)]">{item.method.toUpperCase()}</span>
+          <span className="font-mono text-[11px] text-[var(--text-secondary)]">{item.method.toUpperCase()}</span>
           <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-canvas)]">
             <div className={`h-full rounded-full ${item.method === "qlora" ? "bg-[var(--chart-2)]" : "bg-[var(--chart-4)]"}`} style={{ width: `${Math.max(4, (item.totalGB / max) * 100)}%` }} />
           </div>
-          <span className="text-right font-mono text-[10px] tabular-nums text-[var(--text-primary)]">{item.totalGB} GB</span>
+          <span className="text-right font-mono text-[11px] tabular-nums text-[var(--text-primary)]">{item.totalGB} GB</span>
         </div>
       ))}
       <MetricLine label="可训练参数占比 · 估算非实测" value={`${result.active.trainableRatioPct}%`} />
@@ -238,7 +238,7 @@ function InferencePreview() {
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between text-[10px]">
+      <div className="flex items-center justify-between text-[11px]">
         <span className="font-mono text-[var(--text-muted)]">MEMORY PLAN · BF16</span>
         <span className={`rounded border px-1.5 py-0.5 font-mono ${result.fitsInGpu ? "border-[var(--success)]/30 text-[var(--success)]" : "border-[var(--danger)]/30 text-[var(--danger)]"}`}>
           {result.fitsInGpu ? "FITS" : "OOM RISK"}
@@ -249,7 +249,7 @@ function InferencePreview() {
         <span className="bg-[var(--chart-3)]" style={{ width: `${kvPct}%` }} title={`KV Cache ${result.kvCacheGB} GB`} />
         <span className="bg-[var(--chart-2)]" style={{ width: `${activationPct}%` }} title={`激活 ${result.activationGB} GB`} />
       </div>
-      <div className="grid grid-cols-3 gap-2 text-[9px] text-[var(--text-muted)]">
+      <div className="grid grid-cols-3 gap-2 text-[11px] text-[var(--text-muted)]">
         <span>Weights {result.weightsGB}G</span>
         <span>KV {result.kvCacheGB}G</span>
         <span>GPU {result.availableVramGB}G</span>
@@ -277,20 +277,20 @@ function MachineLearningPreview() {
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2 text-[10px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <span className="font-mono text-[var(--text-muted)]">MLP DECISION FIELD</span>
         <span className="rounded border border-[var(--border-default)] px-1.5 py-0.5 font-mono text-[var(--accent-text)]">45 real backprop steps</span>
       </div>
       <svg viewBox="0 0 280 150" className="h-[116px] w-full rounded border border-[var(--border-default)] bg-[var(--bg-canvas)]" role="img" aria-label="教学 MLP 的二维决策边界">
         {preview.cells.map(({ col, row, prob }) => (
-          <rect key={`${col}-${row}`} x={col * 20} y={row * 16} width="20" height="16" fill={prob >= 0.5 ? "var(--chart-4)" : "var(--chart-2)"} opacity={0.1 + Math.abs(prob - 0.5) * 0.34} />
+          <rect key={`${col}-${row}`} x={col * 20} y={row * 16} width="20" height="16" fill={prob >= 0.5 ? "var(--chart-4)" : "var(--chart-2)"} opacity={(0.1 + Math.abs(prob - 0.5) * 0.34).toFixed(4)} />
         ))}
         {preview.points.map((point, index) => (
           <circle key={index} cx={(point.x + 1.1) / 2.2 * 280} cy={(1.1 - point.y) / 2.2 * 144 + 3} r="2.6" fill={point.label === 0 ? "var(--chart-4)" : "var(--chart-2)"} stroke="var(--bg-canvas)" strokeWidth="1" />
         ))}
       </svg>
       <MetricLine label="训练损失 · 训练集准确率" value={`${preview.metrics.trainLoss.toFixed(3)} · ${preview.metrics.acc}%`} />
-      <p className="text-[9px] text-[var(--text-muted)]">36 个可复现样本 · 本地教学 MLP</p>
+      <p className="text-[11px] text-[var(--text-muted)]">36 个可复现样本 · 本地教学 MLP</p>
     </div>
   );
 }

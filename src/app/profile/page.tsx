@@ -134,6 +134,7 @@ export default function ProfilePage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Link className="rounded border px-3 py-2" href="/projects/runtime">运行环境管理 →</Link>
           {data.isDemoPreview ? (
             <button type="button" onClick={() => setAuthOpen(true)} className="rounded-md bg-[var(--accent)] px-4 py-2 font-medium text-white">登录 / 注册我的账号</button>
           ) : (
@@ -167,21 +168,21 @@ export default function ProfilePage() {
       </div>
 
       {tab === "mastery" && (
-        <div className="overflow-x-auto rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] text-xs">
+        <div className="overflow-x-auto nx-card text-sm">
           <table className="w-full text-left">
-            <thead className="border-b border-[var(--border-default)] bg-[var(--bg-surface)] text-[11px] text-[var(--text-muted)]">
+            <thead className="max-md:sr-only whitespace-nowrap border-b border-[var(--border-default)] bg-[var(--bg-subtle)] text-xs text-[var(--text-muted)]">
               <tr><th className="p-3">知识点</th><th className="p-3">领域</th><th className="p-3">掌握状态</th><th className="p-3">验证依据</th><th className="p-3 text-right">得分</th></tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-default)]">
               {data.masteries.map((m) => {
                 const mm = MASTERY_META[m.level] ?? MASTERY_META.unlearned;
                 return (
-                  <tr key={m.id}>
-                    <td className="p-3 font-medium"><Link href={`/knowledge/${m.slug}`} className="hover:text-[var(--accent-text)]">{m.title}</Link></td>
-                    <td className="p-3 text-[var(--text-muted)]">{m.domainName}</td>
-                    <td className="p-3"><span className={`rounded px-2 py-0.5 text-[11px] ${mm.bg} ${mm.color}`}>{mm.label}</span></td>
-                    <td className="p-3 text-[11px] text-[var(--text-secondary)]">{m.quizPassed ? "测验✓ " : ""}{m.labCompleted ? "实验✓" : !m.quizPassed ? "自评" : ""}</td>
-                    <td className="p-3 text-right font-mono font-semibold">{m.score}</td>
+                  <tr key={m.id} className="hover:bg-[var(--bg-hover)] max-md:grid max-md:grid-cols-[1fr_auto_auto] max-md:items-center max-md:gap-2 max-md:p-4 max-md:[&>td]:p-0">
+                    <td className="p-3 font-medium max-md:col-span-2"><Link href={`/knowledge/${m.slug}`} className="hover:text-[var(--accent-text)]">{m.title}</Link></td>
+                    <td className="p-3 max-md:text-xs text-[var(--text-muted)]">{m.domainName}</td>
+                    <td className="p-3"><span className={`whitespace-nowrap rounded px-2 py-0.5 text-xs ${mm.bg} ${mm.color}`}>{mm.label}</span></td>
+                    <td className="p-3 whitespace-nowrap text-xs text-[var(--text-secondary)]">{m.quizPassed ? "测验✓ " : ""}{m.labCompleted ? "实验✓" : !m.quizPassed ? "自评" : ""}</td>
+                    <td className="p-3 max-md:col-start-3 max-md:row-start-1 text-right font-mono font-semibold">{m.score}<span className="md:hidden"> 分</span></td>
                   </tr>
                 );
               })}

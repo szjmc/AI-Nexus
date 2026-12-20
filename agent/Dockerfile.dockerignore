@@ -1,0 +1,11 @@
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!agent/
+!src/runtime/
+!src/lib/
+!src/db/seed-data/
+**/.env*
+**/*.sqlite*
+

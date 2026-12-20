@@ -74,10 +74,10 @@ type StudioViewSpec = { id: StudioView; label: string; description: string; icon
 
 const STUDIO_VIEWS: StudioViewSpec[] = [
   { id: "overview", label: "技术概览", description: "候选定位、适用场景与专题边界。", icon: Compass },
-  { id: "principles", label: "原理对比", description: "共享任务与参数的双画布本地教学实验。", icon: Waypoints },
+  { id: "principles", label: "原理对比", description: "对照原理、场景和执行步骤。", icon: Waypoints },
   { id: "matrix", label: "能力矩阵", description: "筛选原始维度，查看差异与单元格详情。", icon: Scale },
   { id: "business", label: "业务决策", description: "用专题 Schema 表达需求、条件、权衡与风险。", icon: Target },
-  { id: "architecture", label: "架构沙盒", description: "编辑组件与连线，检查依赖和未验证项。", icon: Boxes },
+  { id: "architecture", label: "架构沙箱", description: "模拟组件停用，检查请求路径。", icon: Boxes },
   { id: "practice", label: "工程实践", description: "关联现有知识、图谱、项目与学习记录。", icon: BookOpen },
 ];
 
@@ -138,7 +138,7 @@ function StudioNavButtons({
   return <>{STUDIO_VIEWS.map((view, index) => {
     const Icon = view.icon;
     const active = activeView === view.id;
-    return <button key={view.id} type="button" role="tab" id={`studio-${source}-tab-${view.id}`} aria-selected={active} aria-controls={`studio-panel-${view.id}`} tabIndex={active ? 0 : -1} title={collapsed ? view.label : undefined} onClick={() => onSelect(view.id)} onKeyDown={handleKeyDown} className={`group flex min-h-10 shrink-0 items-center gap-2.5 rounded-md border px-2.5 text-left text-[10px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${collapsed ? "w-10 justify-center px-0" : source === "mobile" ? "w-auto min-w-max" : "w-full"} ${active ? "border-[var(--accent)]/30 bg-[var(--accent-soft)] text-[var(--accent-text)]" : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-default)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"}`}><Icon className="h-4 w-4 shrink-0" />{!collapsed && <><span className="min-w-0 flex-1">{view.label}</span>{source === "desktop" && <span className="font-mono text-[8px] opacity-50">0{index + 1}</span>}</>}</button>;
+    return <button key={view.id} type="button" role="tab" id={`studio-${source}-tab-${view.id}`} aria-selected={active} aria-controls={`studio-panel-${view.id}`} tabIndex={active ? 0 : -1} title={collapsed ? view.label : undefined} onClick={() => onSelect(view.id)} onKeyDown={handleKeyDown} className={`group flex min-h-10 shrink-0 items-center gap-2.5 rounded-md border px-2.5 text-left text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${collapsed ? "w-10 justify-center px-0" : source === "mobile" ? "w-auto min-w-max" : "w-full"} ${active ? "border-[var(--accent)]/30 bg-[var(--accent-soft)] text-[var(--accent-text)]" : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-default)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"}`}><Icon className="h-4 w-4 shrink-0" />{!collapsed && <><span className="min-w-0 flex-1">{view.label}</span>{source === "desktop" && <span className="font-mono text-xs opacity-50">0{index + 1}</span>}</>}</button>;
   })}</>;
 }
 
@@ -297,7 +297,7 @@ export function ComparisonDetail({ comparison, comparisons }: ComparisonDetailPr
                       <div className="grid min-w-[200px] grid-cols-2 gap-x-5 gap-y-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2.5"><Metric value={comparison.itemsJson.length} label="候选方案" /><Metric value={comparison.dimensionsJson.length} label="矩阵维度" /><Metric value={validDecisionSteps.length} label="原始决策提示" /><Metric value={relatedData.loading ? null : relatedKnowledge.length + relatedProjects.length} label="关联知识 / 项目" /></div>
                     </div>
                     <div className="mt-4 grid gap-2 border-t border-[var(--border-default)] pt-3 sm:grid-cols-2">
-                      {(["A", "B"] as const).map((side, slot) => <label key={side} className="grid gap-1 text-[8px] font-medium text-[var(--text-muted)]">共享候选 {side}<select aria-label={`共享候选 ${side}`} value={String(selectedCandidates[slot])} onChange={(event) => setSelectedCandidates((current) => { const updated: [number, number] = [...current]; updated[slot] = Number(event.target.value); return updated; })} className="min-h-9 w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 text-[10px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]">{comparison.itemsJson.map((item, index) => <option key={`${comparison.slug}-${side}-${index}`} value={String(index)}>{getComparisonItemLabel(item, index)}</option>)}</select></label>)}
+                      {(["A", "B"] as const).map((side, slot) => <label key={side} className="grid gap-1 text-xs font-medium text-[var(--text-muted)]">共享候选 {side}<select aria-label={`共享候选 ${side}`} value={String(selectedCandidates[slot])} onChange={(event) => setSelectedCandidates((current) => { const updated: [number, number] = [...current]; updated[slot] = Number(event.target.value); return updated; })} className="min-h-9 w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]">{comparison.itemsJson.map((item, index) => <option key={`${comparison.slug}-${side}-${index}`} value={String(index)}>{getComparisonItemLabel(item, index)}</option>)}</select></label>)}
                     </div>
                     {comparison.officialNotes && <details className="mt-3 rounded-md border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-3"><summary className="cursor-pointer py-2 text-[9px] font-semibold text-[var(--accent-text)]">专题边界与版本备注</summary><p className="border-t border-[var(--accent)]/20 py-2.5 text-[9px] leading-5 text-[var(--text-secondary)]">{comparison.officialNotes}</p></details>}
                   </section>
@@ -362,7 +362,7 @@ export function ComparisonDetail({ comparison, comparisons }: ComparisonDetailPr
       </section>
         </div>
       </details></div>
-                <div id="studio-panel-architecture" role="tabpanel" aria-labelledby="studio-desktop-tab-architecture" tabIndex={0} className={activeView === "architecture" ? "min-w-0" : "hidden"}><ArchitectureSandbox comparison={comparison} selectedCandidates={selectedCandidates} recommendation={recommendation} /></div>
+                <div id="studio-panel-architecture" role="tabpanel" aria-labelledby="studio-desktop-tab-architecture" tabIndex={0} className={activeView === "architecture" ? "min-w-0" : "hidden"}>{activeView === "architecture" && <ArchitectureSandbox comparison={comparison} selectedCandidates={selectedCandidates} recommendation={recommendation} />}</div>
                 <div id="studio-panel-practice" role="tabpanel" aria-labelledby="studio-desktop-tab-practice" tabIndex={0} className={activeView === "practice" ? "min-w-0 space-y-4" : "hidden"}>      <section id="knowledge-visualizations" className="scroll-mt-4" aria-labelledby="knowledge-visualizations-heading">
         <details className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
           <summary className="cursor-pointer list-none"><SectionHeading id="knowledge-visualizations-heading" eyebrow="01C / REUSED KNOWLEDGE VISUALS" title="保留的知识节点交互原理视图" description="继续复用专题匹配到的知识库交互模块；它们属于知识条目教学组件，不等同于上方双方案执行图。" icon={<Compass className="h-4 w-4" />} /></summary>

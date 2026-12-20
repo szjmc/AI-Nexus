@@ -1,280 +1,382 @@
 "use client";
+import { RuntimeDesign } from "@/components/runtime/design";
 
-import React, { useEffect, useState } from "react";
-import Link from "next/link";
+import { localDetail, saveLocal } from "@/runtime/catalog";
 import { useParams } from "next/navigation";
-import { ChevronRight, CheckCircle2, Circle, Clock, Info, Layers, AlertTriangle } from "lucide-react";
-import { CodeBlock } from "@/components/code-block";
-import { DIFFICULTY_META } from "@/lib/utils";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useApp } from "@/components/providers";
-
-interface Task {
-  id: number; phase: string; title: string; description: string;
-  deliverable: string; acceptanceCriteria: string; estimatedHours: number;
-  status: "todo" | "in_progress" | "done"; notes: string;
-}
-
-interface ProjectDetail {
-  project: {
-    id: number; slug: string; code: string; title: string; industry: string;
-    difficulty: string; estimatedHours: number; summary: string;
-    stackJson: string[]; metricsDisclaimer: string;
-    specJson: {
-      background: string; prdGoals: string[]; prdNonGoals: string[];
-      archLayers: { layer: string; components: string[]; note: string }[];
-      techChoices: { topic: string; choice: string; reason: string }[];
-      businessFlow: string[]; dataFlow: string[];
-      erEntities: { table: string; pk: string; fields: string; relation: string }[];
-      apis: { method: string; path: string; desc: string; auth: string }[];
-      dirTree: string; coreCodeTitle: string; coreCode: string;
-      deployYaml: string; perfPlan: string[]; challenges: string[];
-      troubleshooting: { symptom: string; rootCause: string; resolution: string }[];
-      interviewPitch: string; interviewFollowUps: { q: string; a: string }[];
-      targetMetrics: { label: string; value: string; kind: string }[];
-    };
-  };
-  tasks: Task[];
-  isDemoPreview: boolean;
-}
-
-export default function ProjectDetailPage() {
+import { DIFFICULTY_META } from "@/lib/utils";
+import {
+  sections,
+  stage,
+  progress,
+  type Section,
+  type Detail,
+  type Task,
+} from "@/lib/project-studio";
+import { SqlSession } from "@/components/projects/sql";
+import { Studio, type Selection } from "@/components/projects/context";
+import { Bar } from "@/components/projects/preview";
+import { Overview, Requirements, Diagram } from "@/components/projects/maps";
+import { Database, Code, Api } from "@/components/projects/tools";
+import {
+  Deployment,
+  Incidents,
+  Tasks,
+  Interview,
+} from "@/components/projects/practice";
+import { Product } from "@/components/runtime/product";
+import { RuntimeTools } from "@/components/runtime/console";
+import {
+  RuntimeProvider,
+  Alerts,
+  RuntimeBar,
+  Recent,
+} from "@/components/runtime/context";
+import { Engineering, Evidence } from "@/components/projects/engineering";
+const extra: Section[] = [
+  "brief",
+  "design",
+  "postgres",
+  "contract",
+  "source",
+  "verify",
+  "fault",
+  "coach",
+];
+const groups: [string, Section[]][] = [
+  ["项目首页", ["overview"]],
+  ["产品体验", ["product"]],
+  ["业务设计", ["workflow", "brief", "prd"]],
+  [
+    "技术设计",
+    [
+      "runtime",
+      "design",
+      "postgres",
+      "contract",
+      "architecture",
+      "database",
+      "api",
+    ],
+  ],
+  ["工程实现", ["execution", "debug", "source", "code"]],
+  ["测试与运维", ["records", "verify", "fault", "deploy", "incidents"]],
+  ["学习与面试", ["tasks", "coach", "interview"]],
+];
+const pages = {
+  workflow: RuntimeDesign,
+  runtime: RuntimeDesign,
+  debug: RuntimeDesign,
+  execution: RuntimeTools,
+  records: RuntimeTools,
+  product: Product,
+  brief: Engineering,
+  design: Engineering,
+  postgres: Engineering,
+  contract: Engineering,
+  source: Engineering,
+  verify: Engineering,
+  fault: Engineering,
+  coach: Engineering,
+  overview: Overview,
+  prd: Requirements,
+  architecture: Diagram,
+  database: Database,
+  api: Api,
+  code: Code,
+  deploy: Deployment,
+  incidents: Incidents,
+  tasks: Tasks,
+  interview: Interview,
+};
+export default function ProjectPage() {
   const { slug } = useParams<{ slug: string }>();
-  const { user, setAuthOpen, setAssistantContext, toast } = useApp();
-  const [data, setData] = useState<ProjectDetail | null>(null);
-  const [tab, setTab] = useState<"tasks" | "arch" | "code" | "interview">("arch");
-
+  const { user, authLoading } = useApp();
+  if (authLoading) return <p className="pad">正在检查本机身份…</p>;
+  return <Workspace key={slug + ":" + (user?.id ?? "guest")} slug={slug} />;
+}
+function Workspace({ slug }: { slug: string }) {
+  const { user, setAssistantContext, toast } = useApp();
+  const [data, set] = useState<Detail>();
+  const [error, fail] = useState("");
+  const [view, show] = useState<Section>("overview");
+  const [visited, visit] = useState<Section[]>([]);
+  const [sel, select] = useState<Selection>({
+    feature: "ask",
+    layer: 0,
+    table: 0,
+    api: 0,
+    code: 4,
+    component: 0,
+  });
   useEffect(() => {
-    fetch(`/api/projects/${encodeURIComponent(slug)}`, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: ProjectDetail | null) => {
-        if (d) {
-          setData(d);
-          setAssistantContext({ type: "project", slug: d.project.slug, title: `实战项目：${d.project.title}`, snippet: d.project.summary });
-        }
-      });
-  }, [slug, user?.id, setAssistantContext]);
-
-  const cycleTask = async (task: Task) => {
-    if (!user) { setAuthOpen(true); toast("请先登录后记录实战任务进度", "info"); return; }
-    const next: Task["status"] = task.status === "todo" ? "in_progress" : task.status === "in_progress" ? "done" : "todo";
-    const res = await fetch("/api/projects/progress", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ taskId: task.id, status: next }),
-    });
-    if (res.ok && data) {
-      setData({ ...data, tasks: data.tasks.map((t) => (t.id === task.id ? { ...t, status: next } : t)) });
-      toast(`任务状态已更新为「${next === "done" ? "已完成" : next === "in_progress" ? "进行中" : "待开始"}」`, "success");
+    function sync() {
+      select((old) => ({
+        ...old,
+        feature: new URLSearchParams(location.search).get("feature") || "ask",
+      }));
+      const key = new URLSearchParams(location.search).get("view") as Section;
+      const v =
+        Object.hasOwn(sections, key) &&
+        (!extra.includes(key) || slug === "enterprise-knowledge-rag")
+          ? key
+          : "overview";
+      show(v);
+      visit((old) => (old.includes(v) ? old : [...old, v]));
     }
-  };
-
-  if (!data) return <div className="p-10 text-center text-xs text-[var(--text-muted)]">正在加载企业实战项目方案...</div>;
+    sync();
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, [slug]);
+  useEffect(() => {
+    let alive = true;
+    const load = user
+      ? fetch("/api/projects/" + encodeURIComponent(slug), {
+          cache: "no-store",
+        })
+          .then(async (r) => {
+            const d = await r.json();
+            if (!r.ok) throw Error(d.error);
+            return d;
+          })
+          .catch(() => localDetail(slug, user.id))
+      : localDetail(slug);
+    load
+      .then((d) => {
+        if (!alive) return;
+        d.tasks.sort((a: Task, b: Task) => stage(a.title) - stage(b.title));
+        set(d);
+        setAssistantContext({
+          type: "project",
+          slug,
+          title: d.project.title,
+          snippet: d.project.summary,
+        });
+      })
+      .catch((e) => {
+        if (alive) fail(e.message);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [slug, setAssistantContext, user]);
+  useEffect(() => {
+    const el = document.querySelector<HTMLElement>(
+      ".ps .spaces [aria-current]",
+    );
+    if (el?.parentElement) el.parentElement.scrollLeft = el.offsetLeft - 24;
+    document.querySelector(".ps .panel:not([hidden])")?.scrollTo(0, 0);
+  }, [view, sel.feature, slug]);
+  if (error)
+    return (
+      <div className="pad error">
+        {error} <Link href="/projects">返回项目列表</Link>
+      </div>
+    );
+  if (!data)
+    return (
+      <div className="pad" role="status">
+        正在加载项目…
+      </div>
+    );
   const { project: p, tasks } = data;
-  const s = p.specJson;
-  const doneCount = tasks.filter((t) => t.status === "done").length;
-  const pct = tasks.length ? Math.round((doneCount / tasks.length) * 100) : 0;
-
+  const visible = groups
+    .map(([name, items]) => ({
+      name,
+      items: items.filter((x) => p.code === "PRJ-01" || !extra.includes(x)),
+    }))
+    .filter((g) => g.items.length);
+  const current = visible.find((g) => g.items.includes(view)) ?? visible[0];
+  function go(v: Section, change: Partial<Selection> = {}) {
+    const url = new URL(location.href);
+    url.searchParams.set("view", v);
+    if (change.feature) url.searchParams.set("feature", change.feature);
+    if (url.href !== location.href) history.pushState(null, "", url);
+    select((prev) => ({ ...prev, ...change }));
+    show(v);
+    visit((old) => (old.includes(v) ? old : [...old, v]));
+  }
+  async function save(task: Task) {
+    try {
+      if (!user || task.id < 0) {
+        const updatedAt = await saveLocal(slug, task, user?.id);
+        set(
+          (prev) =>
+            prev && {
+              ...prev,
+              tasks: prev.tasks.map((t) =>
+                t.id === task.id ? { ...task, updatedAt } : t,
+              ),
+            },
+        );
+        toast("任务已保存在此浏览器", "success");
+        return true;
+      }
+      const res = await fetch("/api/projects/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          taskId: task.id,
+          status: task.status,
+          notes: task.notes,
+          submissionLink: task.submissionLink,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw Error(d.error);
+      set(
+        (prev) =>
+          prev && {
+            ...prev,
+            tasks: prev.tasks.map((t) =>
+              t.id === task.id
+                ? { ...task, updatedAt: d.progress.updatedAt }
+                : t,
+            ),
+          },
+      );
+      toast("任务与笔记已保存", "success");
+      return true;
+    } catch (e) {
+      toast(String(e), "error");
+      return false;
+    }
+  }
+  const stats = progress(tasks);
   return (
-    <div className="mx-auto max-w-[1320px] px-4 py-6 lg:px-6 space-y-6">
-      <div className="text-xs text-[var(--text-muted)] flex items-center gap-1">
-        <Link href="/projects" className="hover:text-[var(--accent-text)]">项目实战中心</Link>
-        <ChevronRight className="h-3 w-3" />
-        <span>{p.code}</span>
-      </div>
-
-      <header className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 text-xs">
-              <span className="nx-code-badge rounded px-2 py-0.5 font-mono text-[10.5px] font-semibold">{p.code}</span>
-              <span className="text-[var(--text-muted)]">{p.industry}</span>
-              <span className={`rounded border px-1.5 py-0 text-[10.5px] ${(DIFFICULTY_META[p.difficulty] ?? DIFFICULTY_META.advanced).bg} ${(DIFFICULTY_META[p.difficulty] ?? DIFFICULTY_META.advanced).color}`}>
-                {(DIFFICULTY_META[p.difficulty] ?? DIFFICULTY_META.advanced).label}
-              </span>
-            </div>
-            <h1 className="mt-1.5 text-2xl font-bold text-[var(--text-primary)]">{p.title}</h1>
-            <p className="mt-1 text-sm text-[var(--text-secondary)] max-w-3xl">{p.summary}</p>
-          </div>
-          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-4 py-2.5 text-right min-w-[150px]">
-            <div className="font-mono text-lg font-bold text-[var(--success)]">{pct}%</div>
-            <div className="text-[11px] text-[var(--text-muted)]">{doneCount} / {tasks.length} 阶段任务完成</div>
-          </div>
-        </div>
-
-        <div className="grid gap-2 sm:grid-cols-4 pt-1">
-          {s.targetMetrics.map((m) => (
-            <div key={m.label} className="rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2.5">
-              <div className="flex items-center justify-between text-[10px]">
-                <span className="text-[var(--text-muted)]">{m.label}</span>
-                <span className={`rounded px-1 ${m.kind === "预期目标" ? "nx-state-info" : "nx-state-warning"}`}>{m.kind}</span>
-              </div>
-              <div className="mt-1 font-mono text-sm font-bold text-[var(--text-primary)]">{m.value}</div>
-            </div>
-          ))}
-        </div>
-        <p className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]"><Info className="h-3.5 w-3.5 text-[var(--warning)] shrink-0" /> {p.metricsDisclaimer}</p>
-      </header>
-
-      <div className="flex flex-wrap gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 text-xs">
-        {[
-          { id: "arch", label: "PRD / 架构 / ER / API" },
-          { id: "code", label: "目录结构 / 核心代码 / 部署与压测" },
-          { id: "interview", label: "难点 / 排障 / 面试讲解" },
-          { id: "tasks", label: `分阶段开发任务 (${doneCount}/${tasks.length})` },
-        ].map((t) => (
-          <button key={t.id} type="button" onClick={() => setTab(t.id as typeof tab)} className={`rounded-md px-3.5 py-2 font-medium ${tab === t.id ? "bg-[var(--accent)] text-white" : "text-[var(--text-secondary)] hover:bg-[var(--bg-canvas)]"}`}>
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {tab === "arch" && (
-        <div className="space-y-5 text-xs">
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="rounded-lg border border-[var(--border-default)] p-4 space-y-2">
-              <h2 className="text-sm font-bold">业务背景与模拟数据说明</h2>
-              <p className="leading-relaxed text-[var(--text-secondary)]">{s.background}</p>
-            </div>
-            <div className="rounded-lg border border-[var(--border-default)] p-4 space-y-2">
-              <h2 className="text-sm font-bold">PRD 核心目标与非目标</h2>
-              <ul className="list-disc ml-4 space-y-1 text-[var(--text-secondary)]">{s.prdGoals.map((g, i) => <li key={i}>{g}</li>)}</ul>
-              <p className="nx-text-error pt-1 font-medium">非目标（边界）：{s.prdNonGoals.join(" ")}</p>
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-2">
-            <h2 className="flex items-center gap-1.5 text-sm font-bold mb-2"><Layers className="h-4 w-4 text-[var(--accent)]" /> 系统总体分层架构</h2>
-            {s.archLayers.map((l) => (
-              <div key={l.layer} className="grid gap-2 md:grid-cols-12 items-center rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3">
-                <div className="md:col-span-3 font-bold text-[var(--accent-text)]">{l.layer}</div>
-                <div className="md:col-span-5 flex flex-wrap gap-1.5">
-                  {l.components.map((cp) => <span key={cp} className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[11px]">{cp}</span>)}
-                </div>
-                <div className="md:col-span-4 text-[11px] text-[var(--text-muted)]">{l.note}</div>
-              </div>
-            ))}
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="rounded-lg border border-[var(--border-default)] p-4">
-              <h2 className="text-sm font-bold mb-2">核心业务流程</h2>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {s.businessFlow.map((step, i) => (
-                  <React.Fragment key={i}>
-                    <span className="rounded bg-[var(--bg-surface)] border border-[var(--border-default)] px-2 py-1">{i + 1}. {step}</span>
-                    {i < s.businessFlow.length - 1 && <ChevronRight className="h-3.5 w-3.5 text-[var(--accent)]" />}
-                  </React.Fragment>
-                ))}
-              </div>
-            </div>
-            <div className="rounded-lg border border-[var(--border-default)] p-4">
-              <h2 className="text-sm font-bold mb-2">关键技术选型依据</h2>
-              <div className="space-y-1.5">
-                {s.techChoices.map((tc) => (
-                  <div key={tc.topic} className="rounded bg-[var(--bg-surface)] p-2">
-                    <strong>{tc.topic} → <span className="text-[var(--accent-text)]">{tc.choice}</span></strong>
-                    <p className="text-[var(--text-secondary)] mt-0.5">{tc.reason}</p>
+    <Studio.Provider
+      value={{
+        ...data,
+        ...sel,
+        go,
+        view,
+        save,
+        scope: "studio:" + p.id + ":" + (user?.id ?? "guest"),
+      }}
+    >
+      <RuntimeProvider>
+        <Evidence>
+          <SqlSession>
+            <div className="workspace">
+              <div className="head">
+                <div className="row justify-between">
+                  <div className="row">
+                    <Link className="brand" href="/projects">
+                      ← 项目
+                    </Link>
+                    <small>{p.code}</small>
+                    <h1>{p.title}</h1>
+                    <small>
+                      {p.industry} · {DIFFICULTY_META[p.difficulty]?.label}
+                    </small>
                   </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="overflow-x-auto rounded-lg border border-[var(--border-default)]">
-              <table className="w-full text-left">
-                <thead className="bg-[var(--bg-surface)] border-b border-[var(--border-default)] text-[11px] text-[var(--text-muted)]">
-                  <tr><th className="p-2.5">数据库实体 (ER)</th><th className="p-2.5">核心字段</th><th className="p-2.5">关系</th></tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-default)]">
-                  {s.erEntities.map((e) => (
-                    <tr key={e.table}><td className="p-2.5 font-mono font-semibold">{e.table}</td><td className="p-2.5 font-mono text-[10.5px] text-[var(--text-secondary)]">{e.fields}</td><td className="p-2.5 text-[var(--text-muted)]">{e.relation}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="overflow-x-auto rounded-lg border border-[var(--border-default)]">
-              <table className="w-full text-left">
-                <thead className="bg-[var(--bg-surface)] border-b border-[var(--border-default)] text-[11px] text-[var(--text-muted)]">
-                  <tr><th className="p-2.5">API 端点</th><th className="p-2.5">说明</th><th className="p-2.5">鉴权</th></tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-default)]">
-                  {s.apis.map((a) => (
-                    <tr key={a.path}><td className="p-2.5 font-mono text-[11px]"><span className="font-bold text-[var(--success)]">{a.method}</span> {a.path}</td><td className="p-2.5 text-[var(--text-secondary)]">{a.desc}</td><td className="p-2.5 text-[var(--text-muted)]">{a.auth}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {tab === "code" && (
-        <div className="space-y-4">
-          <CodeBlock code={s.dirTree} language="bash" title="推荐项目目录结构" />
-          <CodeBlock code={s.coreCode} language={s.coreCode.trimStart().startsWith("WITH") ? "sql" : "python"} title={s.coreCodeTitle} />
-          <CodeBlock code={s.deployYaml} language="yaml" title="容器化部署配置参考" />
-          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 text-xs">
-            <h3 className="font-bold mb-1.5">性能压测与验证方法</h3>
-            <ul className="list-disc ml-4 space-y-1 text-[var(--text-secondary)]">{s.perfPlan.map((pp, i) => <li key={i}>{pp}</li>)}</ul>
-          </div>
-        </div>
-      )}
-
-      {tab === "interview" && (
-        <div className="space-y-4 text-xs">
-          <div className="rounded-lg border border-[var(--border-default)] p-4">
-            <h2 className="text-sm font-bold mb-2">常见技术难点</h2>
-            <ul className="list-disc ml-4 space-y-1 text-[var(--text-secondary)]">{s.challenges.map((ch, i) => <li key={i}>{ch}</li>)}</ul>
-          </div>
-          <div className="overflow-x-auto rounded-lg border border-[var(--border-default)]">
-            <table className="w-full text-left">
-              <thead className="bg-[var(--bg-surface)] border-b border-[var(--border-default)] text-[11px] text-[var(--text-muted)]">
-                <tr><th className="p-3">故障现象</th><th className="p-3">根因</th><th className="p-3">解决方案</th></tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-default)]">
-                {s.troubleshooting.map((ts, i) => (
-                  <tr key={i}><td className="p-3 font-medium inline-flex items-center gap-1"><AlertTriangle className="h-3.5 w-3.5 text-[var(--warning)] shrink-0" /> {ts.symptom}</td><td className="p-3 text-[var(--text-secondary)]">{ts.rootCause}</td><td className="p-3 text-[var(--text-secondary)]">{ts.resolution}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="rounded-lg border border-[var(--accent)]/30 bg-[var(--accent-soft)]/40 p-4 space-y-2">
-            <h2 className="text-sm font-bold text-[var(--accent-text)]">面试 2 分钟项目讲解话术框架</h2>
-            <p className="leading-relaxed text-[var(--text-primary)]">{s.interviewPitch}</p>
-          </div>
-          <div className="space-y-2">
-            {s.interviewFollowUps.map((fu, i) => (
-              <div key={i} className="rounded-lg border border-[var(--border-default)] p-3.5">
-                <p className="font-semibold text-[var(--accent-text)]">追问 {i + 1}：{fu.q}</p>
-                <p className="mt-1 text-[var(--text-secondary)] leading-relaxed">{fu.a}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {tab === "tasks" && (
-        <div className="space-y-2.5">
-          {data.isDemoPreview && <p className="nx-text-warning text-xs">当前为演示预览，登录后点击任务即可切换并持久化您的个人进度。</p>}
-          {tasks.map((t) => (
-            <div key={t.id} className="flex items-start justify-between gap-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-4 text-xs">
-              <button type="button" onClick={() => cycleTask(t)} className="flex items-start gap-3 text-left flex-1 min-w-0">
-                {t.status === "done" ? <CheckCircle2 className="h-5 w-5 text-[var(--success)] shrink-0 mt-0.5" /> : t.status === "in_progress" ? <Clock className="h-5 w-5 text-[var(--warning)] shrink-0 mt-0.5" /> : <Circle className="h-5 w-5 text-[var(--border-strong)] shrink-0 mt-0.5" />}
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0 text-[10px] font-medium text-[var(--text-muted)]">{t.phase}</span>
-                    <span className={`font-semibold text-sm ${t.status === "done" ? "line-through text-[var(--text-muted)]" : "text-[var(--text-primary)]"}`}>{t.title}</span>
+                  <RuntimeBar />
+                  <div className="min-w-44">
+                    <strong>
+                      {data.isDemoPreview ? "本机" : "自评"} ·{" "}
+                      {stats.currentPhase} · {stats.progressPct}%
+                    </strong>{" "}
+                    <small>
+                      {stats.doneTasks}/{tasks.length}
+                    </small>
+                    <Bar pct={stats.progressPct} />
                   </div>
-                  <p className="text-[var(--text-secondary)]">{t.description}</p>
-                  <p className="font-mono text-[10.5px] text-[var(--accent-text)]">交付物：{t.deliverable}</p>
                 </div>
-              </button>
-              <span className="font-mono text-[11px] text-[var(--text-muted)] shrink-0">~{t.estimatedHours}h</span>
+                <details className="mt-2" key={view}>
+                  <summary className="text-sm">
+                    项目简介与指标 {data.isDemoPreview ? " · 本机进度" : ""}
+                  </summary>
+                  <p>{p.summary}</p>
+                  <div className="row mt-2">
+                    {p.specJson.targetMetrics.map((m) => (
+                      <span className="tag" key={m.label}>
+                        {m.kind} · {m.label} <b>{m.value}</b>
+                      </span>
+                    ))}
+                    <span className="tag">
+                      理论估算 · 学时 {p.estimatedHours} h
+                    </span>
+                    <small>生产实测 · 未提供</small>
+                  </div>
+                </details>
+              </div>
+              <Alerts />
+              <nav className="spaces" aria-label="工作空间">
+                {visible.map((g) => (
+                  <button
+                    key={g.name}
+                    aria-current={g === current ? "page" : undefined}
+                    onClick={() => go(g.items[0])}
+                  >
+                    {g.name}
+                  </button>
+                ))}
+              </nav>
+              <div
+                className={
+                  current.items.length > 1 ? "body" : "body standalone"
+                }
+              >
+                {current.items.length > 1 && (
+                  <nav className="rail" aria-label="项目工作区">
+                    {current.items.map((v, i) => (
+                      <a
+                        key={v}
+                        href={"?view=" + v}
+                        aria-current={view === v ? "page" : undefined}
+                        onClick={(e) => {
+                          if (!e.ctrlKey && !e.metaKey) {
+                            e.preventDefault();
+                            go(v);
+                          }
+                        }}
+                      >
+                        <small className="font-mono">
+                          {String(i + 1).padStart(2, "0")}
+                        </small>
+                        {sections[v]}
+                      </a>
+                    ))}
+                  </nav>
+                )}
+                {visited.map((v) => {
+                  const Page = pages[v];
+                  return (
+                    <section
+                      className="panel"
+                      aria-label={sections[v]}
+                      key={v}
+                      hidden={view !== v}
+                    >
+                      {(!extra.includes(v) &&
+                        ![
+                          "product",
+                          "execution",
+                          "records",
+                          "runtime",
+                          "workflow",
+                          "debug",
+                        ].includes(v)) ||
+                      view === v ? (
+                        <>
+                          {(v === "overview" || v === "tasks") && (
+                            <div className="mb-4">
+                              <Recent tasks={v === "tasks"} />
+                            </div>
+                          )}
+                          <Page page={v} />
+                        </>
+                      ) : null}
+                    </section>
+                  );
+                })}
+              </div>
             </div>
-          ))}
-        </div>
-      )}
-    </div>
+          </SqlSession>
+        </Evidence>
+      </RuntimeProvider>
+    </Studio.Provider>
   );
 }

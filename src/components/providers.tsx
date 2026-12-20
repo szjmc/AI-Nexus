@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import type { AuthUser } from "@/lib/types";
 
 export interface AssistantContextInfo {
@@ -34,9 +34,40 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
+// A notification only invalidates the current session. Never trust a peer tab
+// to supply an identity, or transmit a user, cookie or Runtime credential.
+export function listenForSessionChanges(onChange: () => void) {
+  const key = "ai-nexus-auth-change";
+  try {
+    const channel = new BroadcastChannel(key);
+    channel.onmessage = onChange;
+    return {
+      notify: () => channel.postMessage("refresh"),
+      close: () => channel.close(),
+    };
+  } catch {
+    const receive = (event: StorageEvent) => {
+      if (event.key === key) onChange();
+    };
+    window.addEventListener("storage", receive);
+    return {
+      notify() {
+        try {
+          localStorage.setItem(key, String(Date.now()) + "-" + String(Math.random()));
+        } catch {
+          // If storage is blocked, the focus/visibility check still runs.
+        }
+      },
+      close: () => window.removeEventListener("storage", receive),
+    };
+  }
+}
+
 export function AppProviders({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const [user, updateUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const sessionEvents = useRef<ReturnType<typeof listenForSessionChanges> | null>(null);
+  const checkingUser = useRef<AbortController | null>(null);
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [searchOpen, setSearchOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
@@ -53,28 +84,62 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     }, 3200);
   }, []);
 
+  const setUser = useCallback((next: AuthUser | null) => {
+    checkingUser.current?.abort();
+    updateUser(next);
+    setAuthLoading(false);
+    sessionEvents.current?.notify();
+  }, []);
+
   const refreshUser = useCallback(async () => {
+    checkingUser.current?.abort();
+    const check = checkingUser.current = new AbortController();
     try {
-      const res = await fetch("/api/auth/me", { cache: "no-store" });
-      if (res.ok) {
-        const data = await res.json();
-        setUser(data.user ?? null);
+      const res = await fetch("/api/auth/me", { cache: "no-store", signal: check.signal });
+      if (!res.ok && res.status !== 401 && res.status !== 403) return;
+      const next: AuthUser | null = res.ok ? (await res.json()).user ?? null : null;
+      if (!check.signal.aborted) {
+        // A routine focus check should not reset open forms or projects.
+        updateUser(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
       }
     } catch {
-      // ignore
+      // Keep local Demo work available if the site is offline.
     } finally {
-      setAuthLoading(false);
+      if (!check.signal.aborted) setAuthLoading(false);
     }
   }, []);
 
   const logout = useCallback(async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
+    const result = await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+    if (!result?.ok) {
+      toast("退出失败，请检查网络后重试", "error");
+      return;
+    }
     setUser(null);
     toast("已安全退出登录", "info");
-  }, [toast]);
+  }, [setUser, toast]);
 
   useEffect(() => {
-    const refreshTimer = window.setTimeout(() => { void refreshUser(); }, 0);
+    const events = sessionEvents.current = listenForSessionChanges(() => {
+      // Drop the previous RuntimeRoot and abort its requests immediately,
+      // including when a server refresh is slow or fails.
+      updateUser(null);
+      setAuthLoading(true);
+      void refreshUser();
+    });
+    let refreshTimer: number;
+    const checkVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => { void refreshUser(); }, 0);
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) checkVisible();
+    };
+    window.addEventListener("focus", checkVisible);
+    window.addEventListener("pageshow", onPageShow);
+    document.addEventListener("visibilitychange", checkVisible);
+    refreshTimer = window.setTimeout(() => { void refreshUser(); }, 0);
     const root = document.documentElement;
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const syncTheme = () => {
@@ -111,6 +176,12 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     window.addEventListener("keydown", onKey);
     return () => {
       window.clearTimeout(refreshTimer);
+      events.close();
+      sessionEvents.current = null;
+      checkingUser.current?.abort();
+      window.removeEventListener("focus", checkVisible);
+      window.removeEventListener("pageshow", onPageShow);
+      document.removeEventListener("visibilitychange", checkVisible);
       media.removeEventListener("change", onSystemThemeChange);
       window.removeEventListener("keydown", onKey);
     };

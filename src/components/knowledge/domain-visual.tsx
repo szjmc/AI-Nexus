@@ -2,10 +2,10 @@ import React from "react";
 
 const ink = "var(--text-primary)";
 const muted = "var(--text-muted)";
-const line = "var(--border-strong)";
+const line = "var(--graph-edge)";
 const surface = "var(--bg-surface)";
 const subtle = "var(--bg-subtle)";
-const accent = "var(--accent)";
+const accent = "var(--accent-text)";
 const accentSoft = "var(--accent-soft)";
 
 type Props = { slug: string; className?: string };

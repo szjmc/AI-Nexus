@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { addProjectStages } from "./project-stages";
 import { db } from "./index";
 import {
   roles,
@@ -398,6 +399,8 @@ export async function runSeed(force = false) {
       });
     }
   }
+
+  await addProjectStages();
 
   // 11. Tech Comparisons
   for (const cmp of ALL_COMPARISONS) {

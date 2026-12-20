@@ -27,7 +27,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body className="min-h-screen font-sans antialiased bg-[var(--bg-canvas)] text-[var(--text-primary)]">
         <AppProviders>
           <TopNav />
-          <main className="min-h-[calc(100vh-3.5rem)] bg-[var(--surface-region)]">{children}</main>
+          <main className="min-h-[calc(100dvh-4rem)] bg-[var(--surface-page)]">{children}</main>
           <GlobalSearchModal />
           <AuthModal />
           <AssistantDrawer />

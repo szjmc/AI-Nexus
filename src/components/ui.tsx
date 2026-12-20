@@ -34,7 +34,7 @@ export function Button({
     subtle: "bg-[var(--surface-inset)] text-[var(--text-secondary)] border-transparent hover:text-[var(--text-primary)]",
     danger: "bg-[var(--danger-action)] text-[var(--accent-foreground)] border-transparent hover:bg-[var(--danger-action-hover)]",
   };
-  const sizes = { sm: "px-2.5 py-1 text-xs", md: "px-3 py-1.5 text-xs", lg: "px-4 py-2 text-sm" };
+  const sizes = { sm: "min-h-8 px-2.5 py-1 text-xs", md: "min-h-9 px-3 py-1.5 text-[13px]", lg: "min-h-10 px-4 py-2 text-sm" };
   return (
     <button
       type={type}
@@ -48,7 +48,7 @@ export function Button({
 export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
-      className={cn("w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-inset)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_20%,transparent)] transition-colors", className)}
+      className={cn("min-h-10 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_20%,transparent)] transition-colors", className)}
       {...props}
     />
   );
@@ -64,7 +64,7 @@ export function SearchBox({ value, onChange, placeholder, autoFocus, onEnter }: 
         if (e.key === "Enter" && onEnter) onEnter();
       }}
       placeholder={placeholder}
-      className="w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-inset)] px-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_18%,transparent)]"
+      className="min-h-10 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_18%,transparent)]"
     />
   );
 }
@@ -72,17 +72,18 @@ export function SearchBox({ value, onChange, placeholder, autoFocus, onEnter }: 
 /* ---------- Tabs ---------- */
 export function Tabs({ value, onChange, items, className }: { value: string; onChange: (v: string) => void; items: { id: string; label: React.ReactNode }[]; className?: string }) {
   return (
-    <div className={cn("inline-flex items-center gap-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-1", className)}>
+    <div className={cn("inline-flex max-w-full overflow-x-auto items-center gap-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-1", className)}>
       {items.map((t) => (
         <button
           key={t.id}
+          aria-pressed={value === t.id}
           type="button"
           onClick={() => onChange(t.id)}
           className={cn(
-            "rounded px-3 py-1.5 text-xs font-medium transition-colors",
+            "shrink-0 rounded px-3 py-2 text-xs font-medium transition-colors",
             value === t.id
-              ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-card border border-[var(--border-default)]"
-              : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              ? "bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold"
+              : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           )}
         >
           {t.label}

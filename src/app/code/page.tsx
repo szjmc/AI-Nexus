@@ -252,17 +252,17 @@ function CodeLabInner() {
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-3.5rem)] overflow-hidden bg-[var(--bg-canvas)]">
+    <div className="flex flex-col min-h-[calc(100dvh-4rem)] lg:h-[calc(100dvh-4rem)] lg:min-h-[580px] bg-[var(--bg-canvas)]">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 text-xs">
         <div className="flex items-center gap-2 min-w-0">
           <FileCode2 className="h-4 w-4 text-[var(--accent)] shrink-0" />
-          <h1 className="font-bold text-[var(--text-primary)] truncate">在线代码实验室 (IDE)</h1>
+          <h1 className="text-base font-semibold text-[var(--text-primary)] truncate">在线代码实验室 (IDE)</h1>
           <span className="nx-state-success hidden sm:inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10.5px]">
             <ShieldCheck className="h-3 w-3" /> {engineLabel}
           </span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button type="button" disabled={status === "running"} onClick={runCode} className="inline-flex items-center gap-1.5 rounded bg-[var(--success-action)] px-3.5 py-1.5 font-medium text-[var(--accent-foreground)] hover:bg-[var(--success-action-hover)] disabled:opacity-60">
             {status === "running" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
             运行与测试
@@ -282,7 +282,7 @@ function CodeLabInner() {
       {/* Main 3-column IDE + Bottom Terminal */}
       <div className="flex flex-1 min-h-0 flex-col lg:flex-row">
         {/* Left: Template Explorer */}
-        <aside className="w-full lg:w-[250px] shrink-0 border-b lg:border-b-0 lg:border-r border-[var(--border-default)] bg-[var(--bg-surface)]/70 p-2.5 overflow-y-auto">
+        <aside className="w-full max-h-44 lg:max-h-none lg:w-[250px] shrink-0 border-b lg:border-b-0 lg:border-r border-[var(--border-default)] bg-[var(--bg-region)] p-2.5 overflow-y-auto">
           <div className="mb-2 text-[11px] font-semibold text-[var(--text-muted)]">实验模板目录（{templates.length}）</div>
           <div className="space-y-1">
             {templates.map((t) => (
@@ -303,8 +303,8 @@ function CodeLabInner() {
         </aside>
 
         {/* Center: Editor + Bottom Terminal */}
-        <div className="flex flex-1 min-w-0 flex-col min-h-[420px]">
-          <div className="flex-1 min-h-[260px] border-b border-[var(--border-default)]">
+        <div className="flex min-w-0 flex-col max-lg:h-[clamp(480px,65dvh,720px)] max-lg:flex-none lg:flex-1 lg:min-h-[480px]">
+          <div className="flex-1 min-h-0 border-b border-[var(--border-default)]">
             <MonacoEditor
               height="100%"
               language={active?.language === "sql" ? "sql" : active?.language === "json" ? "json" : active?.language === "yaml" ? "yaml" : "python"}
@@ -325,7 +325,7 @@ function CodeLabInner() {
 
           {/* Bottom Terminal */}
           <div className="h-[195px] shrink-0 bg-[var(--terminal-background)] text-[var(--terminal-foreground)] flex flex-col">
-            <div className="flex items-center justify-between border-b border-[var(--border-default)] px-3 py-1.5 font-mono text-[11px] text-[var(--terminal-muted)]">
+            <div className="flex flex-wrap items-center justify-between border-b border-[var(--border-default)] px-3 py-1.5 font-mono text-[11px] text-[var(--terminal-muted)]">
               <span className="inline-flex items-center gap-1.5">
                 <Terminal className="h-3.5 w-3.5 text-[var(--chart-4)]" /> 终端输出 / 断言结果
                 {status === "success" && <span className="inline-flex items-center gap-1 text-[var(--terminal-success)]"><CheckCircle2 className="h-3 w-3" /> 成功</span>}

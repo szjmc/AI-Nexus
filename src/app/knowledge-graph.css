@@ -2,7 +2,7 @@
   overflow: hidden;
   border: 1px solid var(--border-default);
   border-radius: 0.5rem;
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--text-primary) 8%, transparent);
+  box-shadow: var(--shadow-float-value);
 }
 
 .nx-graph-flow .react-flow__controls button {
@@ -22,7 +22,7 @@
   border: 1px solid var(--border-default);
   border-radius: 0.5rem;
   background: var(--bg-elevated);
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--text-primary) 8%, transparent);
+  box-shadow: var(--shadow-float-value);
 }
 
 .nx-graph-flow .react-flow__minimap-mask { fill: color-mix(in srgb, var(--bg-canvas) 72%, transparent); }
@@ -30,18 +30,18 @@
 .nx-graph-flow .react-flow__edge { transition: opacity 140ms ease; }
 .nx-graph-flow .react-flow__handle { z-index: 2; }
 
-.nx-graph-flow[data-selected-node]:not([data-selected-node=""]) .react-flow__node:not(.nx-graph-node--selected):not(.nx-graph-node--selected-related) { opacity: 0.58; }
-.nx-graph-flow[data-selected-node]:not([data-selected-node=""]) .react-flow__edge:not(.nx-graph-selected-related-edge) { opacity: 0.13 !important; }
-.nx-graph-flow[data-selected-node]:not([data-selected-node=""]) .react-flow__edge.nx-graph-selected-related-edge { opacity: 1 !important; }
+.nx-graph-flow[data-selected-node]:not([data-selected-node=""]) .react-flow__node:not(.nx-graph-node--selected):not(.nx-graph-node--selected-related) { opacity: 0.76; }
+.nx-graph-flow[data-selected-node]:not([data-selected-node=""]) .react-flow__edge:not(.nx-graph-selected-related-edge) { opacity: 0.48; }
+.nx-graph-flow[data-selected-node]:not([data-selected-node=""]) .react-flow__edge.nx-graph-selected-related-edge { opacity: 1; }
 
 .nx-graph-flow[data-hovered-node]:not([data-hovered-node=""]) .react-flow__node { opacity: 0.2; }
 .nx-graph-flow[data-hovered-node]:not([data-hovered-node=""]) .react-flow__node.nx-graph-hover-active,
 .nx-graph-flow[data-hovered-node]:not([data-hovered-node=""]) .react-flow__node.nx-graph-hover-related { opacity: 1; }
-.nx-graph-flow[data-hovered-node]:not([data-hovered-node=""]) .react-flow__edge { opacity: 0.08 !important; }
-.nx-graph-flow[data-hovered-node]:not([data-hovered-node=""]) .react-flow__edge.nx-graph-hover-related-edge { opacity: 1 !important; }
+.nx-graph-flow[data-hovered-node]:not([data-hovered-node=""]) .react-flow__edge { opacity: 0.16; }
+.nx-graph-flow[data-hovered-node]:not([data-hovered-node=""]) .react-flow__edge.nx-graph-hover-related-edge { opacity: 1; }
 .nx-graph-flow[data-hovered-node]:not([data-hovered-node=""]) .nx-graph-edge-label { visibility: hidden !important; opacity: 0 !important; }
 .nx-graph-flow[data-hovered-node]:not([data-hovered-node=""]) .nx-graph-edge-label.nx-graph-hover-related-edge { visibility: visible !important; opacity: 1 !important; }
-.nx-graph-node-preview { color-scheme: light dark; }
+.nx-graph-node-preview { color-scheme: inherit; }
 .nx-graph-reading-view button:focus-visible,
 .nx-graph-node-preview button:focus-visible,
 .nx-graph-node-preview a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

@@ -7,6 +7,7 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   outputFileTracingIncludes: {
+    "/api/projects/runtime-source": ["./src/runtime/*.ts"],
     "/monaco/[...asset]": ["./node_modules/monaco-editor/min/**/*"],
   },
   experimental: {

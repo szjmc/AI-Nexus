@@ -17,8 +17,8 @@ import {
   type ComparisonRecord,
 } from "@/lib/compare-data";
 
-export function ComparePortal({ comparisons }: { comparisons: ComparisonRecord[] }) {
-  const [query, setQuery] = useState("");
+export function ComparePortal({ comparisons, initialQuery = "" }: { comparisons: ComparisonRecord[]; initialQuery?: string }) {
+  const [query, setQuery] = useState(initialQuery);
   const [activeCategory, setActiveCategory] = useState("");
 
   const categories = useMemo(() => {

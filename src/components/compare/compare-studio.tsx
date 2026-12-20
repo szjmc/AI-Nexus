@@ -8,7 +8,7 @@ import { ComparePortal } from "@/components/compare/compare-portal";
 import { ComparisonDetail } from "@/components/compare/comparison-detail";
 import type { ComparisonRecord } from "@/lib/compare-data";
 
-export function CompareStudio({ initialSlug = "" }: { initialSlug?: string }) {
+export function CompareStudio({ initialSlug = "", query }: { initialSlug?: string; query?: string }) {
   const { setAssistantContext } = useApp();
   const [comparisons, setComparisons] = useState<ComparisonRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -64,7 +64,7 @@ export function CompareStudio({ initialSlug = "" }: { initialSlug?: string }) {
     );
   }
 
-  if (!initialSlug) return <ComparePortal comparisons={comparisons} />;
+  if (!initialSlug) return <ComparePortal initialQuery={query} comparisons={comparisons} />;
   if (!comparison) {
     return (
       <div className="mx-auto flex min-h-[calc(100vh-3.5rem)] max-w-3xl flex-col items-center justify-center px-5 py-16 text-center">

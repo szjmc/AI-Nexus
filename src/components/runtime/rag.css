@@ -1,0 +1,155 @@
+.ps .ragApp {
+  --rag-gap: 16px;
+  overflow-wrap: anywhere;
+}
+.ps .ragApp .choice {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.ps .ragApp .ragScroll .choice {
+  display: block;
+}
+.ps .ragApp .ragScroll .choice small {
+  display: block;
+}
+.ps .ragApp details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.ps .ragApp :is(select, input, textarea) {
+  max-width: 100%;
+  min-width: 0;
+}
+.ps .ragApp input[type="checkbox"] {
+  min-height: 0;
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+  margin-right: 4px;
+  accent-color: var(--accent);
+}
+.ps .ragApp button:disabled {
+  opacity: 0.54;
+  cursor: not-allowed;
+}
+.ps .ragApp .ragInset {
+  display: grid;
+  padding: 16px;
+  gap: 6px;
+}
+.ps .ragApp .ragInset label {
+  min-width: 0;
+}
+.ps .ragApp .ragOptions,
+.ps .ragPair,
+.ps .ragMetrics {
+  display: grid;
+  gap: 12px;
+  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
+}
+.ps .ragApp .ragOptions {
+  align-items: end;
+  margin-top: 8px;
+}
+.ps .ragApp .ragLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--brand);
+  text-align: left;
+}
+.ps .ragApp .ragLink:hover {
+  text-decoration: underline;
+}
+.ps .ragApp .ragLink svg {
+  flex-shrink: 0;
+}
+.ps .ragApp .ragQuestion {
+  padding: 12px 18px;
+  align-self: end;
+  max-width: 85%;
+  background: var(--accent-soft);
+  border-radius: 12px 12px 2px 12px;
+}
+.ps .ragApp .ragText {
+  line-height: 1.8;
+  white-space: pre-wrap;
+  font-size: 16px;
+}
+.ps .ragApp .ragText mark {
+  background: #ffe6a3;
+  color: #452f08;
+}
+.ps .ragApp .ragWelcome {
+  padding: 22px;
+  display: grid;
+  gap: 12px;
+  background: linear-gradient(110deg, var(--accent-soft), var(--paper));
+  border-radius: 10px;
+  border: var(--line);
+}
+.ps .ragApp .ragWelcome strong {
+  font-size: 20px;
+}
+.ps .ragApp .ragSteps > div {
+  padding: 6px 0;
+  border-bottom: var(--line);
+}
+.ps .ragApp .ragScroll {
+  max-height: 270px;
+  overflow: auto;
+}
+.ps .ragApp .ragMetrics details {
+  padding: 10px;
+  background: var(--soft);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.ps .ragApp .ragMetrics b {
+  display: block;
+  font-size: 21px;
+  color: var(--brand);
+  font-variant-numeric: tabular-nums;
+}
+.ps .ragApp .ragMetrics p {
+  margin-top: 10px;
+}
+.ps .ragApp .ragMetrics summary {
+  font-weight: 500;
+}
+@media (max-width: 1170px) {
+  .ps .ragApp > aside.stack {
+    grid-column: 1/-1;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  }
+}
+@media (max-width: 750px) {
+  .ps .ragApp > aside:first-child {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .ps .ragApp .ragInset {
+    grid-column: 1/-1;
+    padding: 10px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .ps .ragApp .choice {
+    padding: 8px;
+  }
+  .ps .ragApp .ragInset small {
+    font-size: 12px;
+  }
+  .ps .ragApp .ragWelcome {
+    padding: 14px;
+  }
+  .ps .ragApp .ragOptions {
+    grid-template-columns: 1fr 1fr;
+  }
+}

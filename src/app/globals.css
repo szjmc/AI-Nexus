@@ -24,22 +24,22 @@
   --radius-2xl: 1rem;
 
   /* L0–L3 surfaces and inset */
-  --surface-page: #f3f5f2;
-  --surface-region: #f8f9f7;
+  --surface-page: #f1f2f5;
+  --surface-region: #f8f9fb;
   --surface-card: #ffffff;
   --surface-overlay: #ffffff;
-  --surface-inset: #edf0ec;
-  --surface-hover: #f0f3ef;
+  --surface-inset: #edeff3;
+  --surface-hover: #e8ebf1;
   --background: var(--surface-page);
-  --foreground: #222722;
+  --foreground: #1c1d22;
   --surface: var(--surface-card);
   --surface-secondary: var(--surface-inset);
-  --surface-tertiary: #e5e9e4;
-  --border: #e0e4df;
-  --border-strong: #c9d0c9;
+  --surface-tertiary: #dfe2e9;
+  --border: #d4d7df;
+  --border-strong: #acb2c0;
   --muted: var(--surface-region);
-  --muted-foreground: #606a62;
-  --text-secondary: #515a52;
+  --muted-foreground: #606370;
+  --text-secondary: #484c58;
 
   /* Brand and interaction */
   --accent: #b94d3b;
@@ -48,9 +48,9 @@
   --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
   --accent-foreground: #ffffff;
   --focus-ring: #bb5747;
-  --overlay-backdrop: rgba(26, 31, 27, 0.34);
-  --shadow-card-value: 0 1px 1px rgba(28, 35, 29, 0.045);
-  --shadow-float-value: 0 10px 28px rgba(28, 35, 29, 0.14);
+  --overlay-backdrop: rgba(26, 27, 34, 0.34);
+  --shadow-card-value: 0 1px 1px rgba(28, 30, 40, 0.045);
+  --shadow-float-value: 0 10px 28px rgba(28, 30, 40, 0.14);
   --home-hero-wash: color-mix(in srgb, var(--accent) 7%, transparent);
   --home-grid-line: color-mix(in srgb, var(--border-strong) 48%, transparent);
 
@@ -116,7 +116,9 @@
   --graph-selected: #426db4;
 
   /* Shared chart palette */
-  --chart-grid: #e1e5e0;
+  --graph-background: #e9ecf2;
+  --graph-edge: #757e94;
+  --chart-grid: #d4d8e2;
   --chart-1: #b94d3b;
   --chart-2: #58765d;
   --chart-3: #b7833d;
@@ -125,14 +127,14 @@
   --chart-6: #55817d;
 
   /* Code and editor surfaces */
-  --code-background: #ecefec;
-  --code-foreground: #252a26;
-  --code-header: #e3e8e3;
-  --code-line: #606a62;
+  --code-background: #f4f5f8;
+  --code-foreground: #24262e;
+  --code-header: #e7e9ef;
+  --code-line: #606370;
   --code-keyword: #73527f;
   --code-string: #2f6f52;
   --code-number: #94602d;
-  --code-comment: #606a62;
+  --code-comment: #606370;
   --terminal-background: var(--code-background);
   --terminal-foreground: var(--code-foreground);
   --terminal-muted: var(--code-comment);
@@ -159,28 +161,28 @@
   color-scheme: dark;
 
   /* L0–L3 surfaces and inset */
-  --surface-page: #0d1011;
-  --surface-region: #121617;
-  --surface-card: #181c1d;
-  --surface-overlay: #202526;
-  --surface-inset: #141819;
-  --surface-hover: #202627;
+  --surface-page: #0e0e11;
+  --surface-region: #151519;
+  --surface-card: #1d1d22;
+  --surface-overlay: #292930;
+  --surface-inset: #16161b;
+  --surface-hover: #282830;
   --background: var(--surface-page);
-  --foreground: #edf0ed;
+  --foreground: #f4f4f6;
   --surface: var(--surface-card);
   --surface-secondary: var(--surface-inset);
-  --surface-tertiary: #252c2d;
-  --border: #2b3232;
-  --border-strong: #414a49;
+  --surface-tertiary: #31313b;
+  --border: #3b3b46;
+  --border-strong: #595966;
   --muted: var(--surface-region);
-  --muted-foreground: #9aa49d;
-  --text-secondary: #c1c8c2;
+  --muted-foreground: #aaaab7;
+  --text-secondary: #ccccd6;
 
   /* Brand and interaction */
-  --accent: #bd5140;
+  --accent: #bb4939;
   --accent-hover: #a64031;
   --accent-text: #ff9c8a;
-  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent-text) 16%, transparent);
   --accent-foreground: #ffffff;
   --focus-ring: #f38f7d;
   --overlay-backdrop: rgba(0, 0, 0, 0.58);
@@ -251,7 +253,9 @@
   --graph-selected: #9ab8f2;
 
   /* Shared chart palette */
-  --chart-grid: #303839;
+  --graph-background: #121217;
+  --graph-edge: #85869b;
+  --chart-grid: #41414f;
   --chart-1: #f38a76;
   --chart-2: #91cba2;
   --chart-3: #e1b56f;
@@ -260,14 +264,14 @@
   --chart-6: #7bc9c0;
 
   /* Code and editor surfaces */
-  --code-background: #111516;
-  --code-foreground: #e7ebe7;
-  --code-header: #191f20;
-  --code-line: #929d95;
+  --code-background: #131318;
+  --code-foreground: #ececf3;
+  --code-header: #23232b;
+  --code-line: #a6a6b4;
   --code-keyword: #c8a6d6;
   --code-string: #98d0ad;
   --code-number: #e1b681;
-  --code-comment: #98a098;
+  --code-comment: #aaaab8;
   --terminal-background: var(--code-background);
   --terminal-foreground: var(--code-foreground);
   --terminal-muted: var(--code-comment);
@@ -386,6 +390,14 @@ input[type="range"], input[type="checkbox"], input[type="radio"] {
 button:disabled, input:disabled, textarea:disabled, select:disabled { cursor: not-allowed; opacity: 0.62; }
 input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1; }
 select option { background-color: var(--surface-card); color: var(--foreground); }
+button:enabled, [role="button"]:not([aria-disabled="true"]) { cursor: pointer; }
+button:enabled:active, a.nx-card:active { filter: brightness(0.92); }
+:is(input:not([type]), input[type="text"], input[type="search"], select).border:not(:focus) {
+  border-color: var(--border-strong);
+}
+a.nx-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-card-value); }
+.recharts-wrapper { background: var(--surface-region); border-radius: var(--radius-md); }
+
 button, a { -webkit-tap-highlight-color: transparent; }
 
 /* Scrollbars */
@@ -406,9 +418,9 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .nx-article ul, .nx-article ol { margin: 0.6rem 0 0.8rem; }
 .nx-article li { margin: 0.3rem 0; }
 
-.nx-prose-h1 { font-size: 27px; line-height: 1.3; font-weight: 700; color: var(--foreground); letter-spacing: -0.015em; }
-.nx-prose-h2 { font-size: 19px; line-height: 1.35; font-weight: 700; color: var(--foreground); letter-spacing: -0.01em; }
-.nx-prose-h3 { font-size: 15.5px; line-height: 1.4; font-weight: 650; color: var(--foreground); }
+.nx-prose-h1 { font-size: clamp(1.625rem, 2.4vw, 2rem); line-height: 1.3; font-weight: 700; color: var(--foreground); letter-spacing: -0.015em; }
+.nx-prose-h2 { font-size: 21px; line-height: 1.35; font-weight: 700; color: var(--foreground); letter-spacing: -0.01em; }
+.nx-prose-h3 { font-size: 17px; line-height: 1.4; font-weight: 650; color: var(--foreground); }
 
 .nx-meta-chip {
   display: inline-flex;
@@ -440,9 +452,9 @@ button, a { -webkit-tap-highlight-color: transparent; }
 
 /* React Flow inherits the same tokens as the rest of the workbench. */
 .ai-workflow-canvas {
-  --xy-background-color: var(--bg-canvas);
-  --xy-background-pattern-color: var(--border-default);
-  --xy-edge-stroke: var(--border-strong);
+  --xy-background-color: var(--graph-background);
+  --xy-background-pattern-color: var(--chart-grid);
+  --xy-edge-stroke: var(--graph-edge);
   --xy-edge-stroke-selected: var(--accent);
   --xy-edge-label-background-color: var(--bg-surface);
   --xy-edge-label-color: var(--text-primary);
@@ -466,7 +478,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
   --xy-selection-border: 1px solid var(--accent);
 }
 .react-flow__node { font-family: var(--font-sans); }
-.react-flow__background { background-color: var(--surface); }
+.react-flow__background { background-color: var(--graph-background); }
 .react-flow__controls button {
   background-color: var(--surface);
   color: var(--foreground);
@@ -479,7 +491,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
   border-radius: 6px;
 }
 .react-flow__minimap-mask { fill: color-mix(in srgb, var(--background) 72%, transparent); }
-.react-flow__edge-path { stroke: var(--border-strong); }
+.react-flow__edge-path { stroke: var(--graph-edge); }
 .react-flow__attribution {
   background-color: var(--surface-card);
   color: var(--text-muted);

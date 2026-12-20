@@ -8,7 +8,7 @@ export interface ComparisonExperimentSupport {
 
 const EXPERIMENT_SUPPORT: Record<string, ComparisonExperimentSupport> = {
   "langchain-vs-langgraph-vs-dify": { level: "local", summary: "可执行本地组件链、状态路由和画布切片；不实例化 LangChain、LangGraph 或 Dify 服务。" },
-  "function-calling-vs-mcp": { level: "limited", summary: "本地安全计算器与 MCP Fixture 可执行；不连接模型 API 或外部 MCP Server。" },
+  "function-calling-vs-mcp": { level: "limited", summary: "两侧使用同一个本地计算器，模拟工具选择和发现，不连接模型 API 或外部 MCP 服务。" },
   "skills-vs-tools": { level: "limited", summary: "本地 SOP 读取与安全计算器可执行；不是生产 Skill Runtime 或 Tool 服务。" },
   "rag-vs-finetuning": { level: "limited", summary: "RAG 走本地教学引擎，微调侧仅生成资源计划；没有真实 GPU 训练。" },
   "milvus-vs-qdrant-vs-pgvector": { level: "unsupported", summary: "没有连接三种数据库的运行时；通用本地 RAG 不等于数据库候选对比。" },
