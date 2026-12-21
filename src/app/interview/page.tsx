@@ -1,244 +1,164 @@
 "use client";
 
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { GraduationCap, CheckCircle2, XCircle, Send, ChevronDown, ChevronUp, Loader2, Trash2 } from "lucide-react";
-import { DIFFICULTY_META } from "@/lib/utils";
+import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, History, Search } from "lucide-react";
+import { z } from "zod";
 import { useApp } from "@/components/providers";
+import { emptyJournal, type LearningJournal } from "@/lib/learning/model";
+import { readJournal, recordEvent, subscribeJournal } from "@/lib/learning/store";
+import { evaluate, makeInterviewEvent, questionSchema, sessionsFromJournal, type Question } from "@/lib/interview/training";
+import { vault } from "@/runtime/storage";
 
-interface Question {
-  id: number; domainSlug: string; dimension: string; questionType: "choice" | "open";
-  difficulty: string; prompt: string; optionsJson: string[]; correctAnswer: string;
-  standardAnswer: string; projectExample: string; commonMistakes: string[];
-  scoringRubric: string[]; followUpsJson: { q: string; a: string }[];
-  nodeSlug: string | null; nodeTitle: string | null;
-}
-interface Assessment { id: number; questionId: number; isCorrect: boolean; score: number; isWrongBook: boolean; userAnswer: string; createdAt: string; }
-
-const DIM_LABEL: Record<string, string> = { why: "为什么使用", what: "它是什么", when: "何时适用", how: "如何落地" };
+const field = "rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-sm";
+const button = "inline-flex items-center justify-center gap-2 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 text-sm hover:border-[var(--accent)] disabled:opacity-50";
+const panel = "rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)]";
+type View = "bank" | "training" | "history";
 
 export default function InterviewPage() {
-  const { user, setAssistantContext, toast } = useApp();
+  const { user, setAssistantContext } = useApp();
   const [questions, setQuestions] = useState<Question[]>([]);
-  const [assessments, setAssessments] = useState<Assessment[]>([]);
-  const [mode, setMode] = useState<"quiz" | "open" | "wrong">("quiz");
+  const [journal, setJournal] = useState<LearningJournal>(emptyJournal);
+  const [view, setView] = useState<View>("bank");
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [domain, setDomain] = useState("");
-  const [answers, setAnswers] = useState<Record<number, string>>({});
-  const [results, setResults] = useState<Record<number, { isCorrect: boolean; score: number; feedback: string; standardAnswer: string; scoringRubric: string[]; followUps: { q: string; a: string }[] }>>({});
-  const [submitting, setSubmitting] = useState<number | null>(null);
-  const [openFU, setOpenFU] = useState<Record<number, boolean>>({});
+  const [kind, setKind] = useState("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(0);
+  const [count, setCount] = useState(5);
+  const [draft, setDraft] = useState("");
+  const [index, setIndex] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [source, setSource] = useState("题库加载中");
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const draftTimer = useRef<number | null>(null);
+  const sessions = useMemo(() => sessionsFromJournal(journal), [journal]);
+  const active = sessions.find(s => s.id === activeId);
+  const question = active?.questions[index];
+  const result = question && active?.submissions[String(question.id)];
 
-  const load = () => {
-    fetch("/api/interview", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((d) => {
-        setQuestions(d.questions || []);
-        setAssessments(d.assessments || []);
-      });
-  };
-
+  const reload = useCallback(async () => {
+    try { setJournal(await readJournal()); }
+    catch { setNotice("本地学习记录读取失败，请检查浏览器存储权限。"); }
+  }, []);
   useEffect(() => {
-    setAssistantContext({ type: "interview", title: "AI 面试训练与能力测评" });
-    load();
-  }, [user?.id, setAssistantContext]);
-
-  const domains = useMemo(() => Array.from(new Set(questions.map((q) => q.domainSlug))).sort(), [questions]);
-  const wrongIds = useMemo(() => new Set(assessments.filter((a) => a.isWrongBook).map((a) => a.questionId)), [assessments]);
-
-  const visible = useMemo(() => {
-    return questions.filter((q) => {
-      if (domain && q.domainSlug !== domain) return false;
-      if (mode === "quiz") return q.questionType === "choice";
-      if (mode === "open") return q.questionType === "open";
-      return wrongIds.has(q.id);
-    });
-  }, [questions, domain, mode, wrongIds]);
-
-  const submitAnswer = async (q: Question, ans: string) => {
-    if (!ans.trim()) { toast("请先作答", "info"); return; }
-    setSubmitting(q.id);
-    try {
-      const res = await fetch("/api/interview", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: q.questionType === "choice" ? "quiz" : "open_eval", questionId: q.id, userAnswer: ans }),
-      });
-      const d = await res.json();
-      if (res.ok) {
-        setResults((prev) => ({ ...prev, [q.id]: d }));
-        if (d.savedToProfile) load();
+    setAssistantContext({ type: "interview", title: "面试训练" });
+    const timer = window.setTimeout(() => void reload(), 0);
+    const off = subscribeJournal(() => void reload());
+    return () => { window.clearTimeout(timer); off(); };
+  }, [reload, setAssistantContext]);
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const response = await fetch("/api/interview", { cache: "no-store" });
+        if (!response.ok) throw Error("题库服务不可用");
+        const data = await response.json();
+        const parsed = z.array(questionSchema).parse(data.questions);
+        if (!cancelled) { setQuestions(parsed); setSource("平台题库 · 已缓存到本机"); }
+        try { await vault<Question[]>("interview-question-bank-v1", () => parsed); } catch { if (!cancelled) setSource("平台题库 · 缓存失败，离线不可用"); }
+      } catch {
+        try {
+          const cached = z.array(questionSchema).parse(await vault<Question[]>("interview-question-bank-v1"));
+          if (!cancelled) { setQuestions(cached); setSource("本机缓存题库 · 可能不是最新版本"); }
+        } catch { if (!cancelled) setSource("无法加载题库，请联网一次以缓存题目"); }
       }
-    } finally {
-      setSubmitting(null);
-    }
+    };
+    void load();
+    return () => { cancelled = true; };
+  }, []);
+
+  const commit = useCallback((event: Parameters<typeof recordEvent>[0]) => {
+    const next = queue.current.catch(() => undefined).then(() => recordEvent(event));
+    queue.current = next;
+    return next;
+  }, []);
+  // An answer is debounced into the same event journal as the session. No separate progress store.
+  useEffect(() => {
+    if (busy || !active || !question || active.completed || result || draft === (active.drafts[String(question.id)] ?? "")) return;
+    draftTimer.current = window.setTimeout(() => {
+      draftTimer.current = null;
+      void commit(makeInterviewEvent("interview.answer.saved", active.id, String(question.id), question.nodeSlug ? [question.nodeSlug] : [], { answer: draft, index }, user ? String(user.id) : null)).catch(() => setNotice("草稿保存失败，请检查本地存储后重试。"));
+    }, 600);
+    return () => { if (draftTimer.current !== null) window.clearTimeout(draftTimer.current); draftTimer.current = null; };
+  }, [active, question, draft, result, commit, user, index, busy]);
+
+  const flushDraft = () => {
+    if (!active || !question || active.completed || result || draft === (active.drafts[String(question.id)] ?? "")) return;
+    if (draftTimer.current !== null) { window.clearTimeout(draftTimer.current); draftTimer.current = null; }
+    void commit(makeInterviewEvent("interview.answer.saved", active.id, String(question.id), question.nodeSlug ? [question.nodeSlug] : [], { answer: draft, index }, user ? String(user.id) : null)).catch(() => setNotice("草稿保存失败，请检查本地存储后重试。"));
   };
 
-  const removeWrong = async (questionId: number) => {
-    const res = await fetch("/api/interview", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode: "remove_wrong", questionId }),
-    });
-    if (res.ok) {
-      toast("已移出错题本", "success");
-      load();
-    }
+  const filtered = useMemo(() => questions.filter(q => (!domain || q.domainSlug === domain) && (!kind || q.questionType === kind) && (!search.trim() || `${q.prompt} ${q.nodeTitle ?? ""} ${q.domainSlug}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))), [questions, domain, kind, search]);
+  const domains = useMemo(() => [...new Set(questions.map(q => q.domainSlug))].sort(), [questions]);
+  const pageItems = filtered.slice(page * 12, page * 12 + 12);
+  const uid = user ? String(user.id) : null;
+  const openSession = (id: string) => {
+    const selected = sessions.find(s => s.id === id);
+    if (!selected) return;
+    setActiveId(id); setIndex(selected.currentIndex); setDraft(selected.drafts[String(selected.questions[selected.currentIndex].id)] ?? ""); setView("training"); setNotice("");
+  };
+  const start = async (chosen: Question[]) => {
+    if (!chosen.length) return;
+    setBusy(true); setNotice("");
+    try {
+      const id = crypto.randomUUID();
+      await commit(makeInterviewEvent("interview.session.started", id, id, [...new Set(chosen.flatMap(q => q.nodeSlug ? [q.nodeSlug] : []))], { questions: JSON.parse(JSON.stringify(chosen)) }, uid));
+      await reload(); setActiveId(id); setIndex(0); setDraft(""); setView("training");
+    } catch { setNotice("无法创建训练会话，请检查本地存储。"); } finally { setBusy(false); }
+  };
+  const navigate = async (nextIndex: number) => {
+    if (!active || !question || nextIndex < 0 || nextIndex >= active.questions.length) return;
+    if (active.completed) { setIndex(nextIndex); setDraft(active.drafts[String(active.questions[nextIndex].id)] ?? ""); return; }
+    setBusy(true);
+    try {
+      await commit(makeInterviewEvent("interview.answer.saved", active.id, String(question.id), question.nodeSlug ? [question.nodeSlug] : [], { answer: draft, index: nextIndex }, uid));
+      const next = active.questions[nextIndex];
+      setIndex(nextIndex); setDraft(active.drafts[String(next.id)] ?? "");
+      await reload();
+    } catch { setNotice("草稿保存失败，未切换题目。"); } finally { setBusy(false); }
+  };
+  const submit = async () => {
+    if (!active || !question || !draft.trim()) { setNotice("请先填写回答。"); return; }
+    setBusy(true); setNotice("");
+    try {
+      const evaluation = evaluate(question, draft);
+      await commit(makeInterviewEvent("interview.answer.submitted", active.id, String(question.id), question.nodeSlug ? [question.nodeSlug] : [], { answer: draft, index, evaluation }, uid));
+      await reload();
+    } catch { setNotice("提交失败，回答尚未记录，请重试。"); } finally { setBusy(false); }
+  };
+  const finish = async () => {
+    if (!active || !question) return;
+    setBusy(true);
+    try {
+      await commit(makeInterviewEvent("interview.answer.saved", active.id, String(question.id), question.nodeSlug ? [question.nodeSlug] : [], { answer: draft, index }, uid));
+      await commit(makeInterviewEvent("interview.session.completed", active.id, active.id, [], {}, uid));
+      await reload(); setView("history");
+    } catch { setNotice("结束会话失败，请检查本地存储。"); } finally { setBusy(false); }
   };
 
-  const answeredCount = Object.keys(results).length;
-  const correctCount = Object.values(results).filter((r) => r.isCorrect).length;
-
-  return (
-    <div className="mx-auto max-w-[1200px] px-4 py-7 lg:px-6 space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-default)] pb-4">
-        <div>
-          <div className="text-[10.5px] font-semibold tracking-widest text-[var(--text-muted)] mb-1.5 font-mono uppercase flex items-center gap-1.5">
-            <GraduationCap className="h-3.5 w-3.5 text-[var(--accent)]" /> INTERVIEW & ASSESSMENT
+  return <div className="mx-auto max-w-[1440px] px-4 py-6 lg:px-6">
+    <header className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-[var(--border-default)] pb-5"><div><p className="text-xs font-semibold tracking-widest text-[var(--accent-text)]">INTERVIEW WORKSPACE</p><h1 className="mt-1 text-2xl font-semibold">面试训练</h1><p className="mt-1 text-sm text-[var(--text-secondary)]">题库筛选、逐题练习和本地会话恢复</p></div><Link href="/profile" className={button}>返回学习中心</Link></header>
+    <div className="grid gap-5 md:grid-cols-[170px_minmax(0,1fr)]">
+      <nav aria-label="面试训练导航" className="flex gap-1 overflow-x-auto md:flex-col">{([{ id: "bank", label: "技术题库" }, { id: "training", label: "训练工作台" }, { id: "history", label: "历史记录" }] as const).map(item => <button key={item.id} type="button" aria-current={view === item.id ? "page" : undefined} onClick={() => setView(item.id)} className={`whitespace-nowrap rounded-md px-3 py-2.5 text-left text-sm ${view === item.id ? "bg-[var(--accent-soft)] font-semibold text-[var(--accent-text)]" : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"}`}>{item.label}</button>)}</nav>
+      <section className="min-w-0 space-y-4">
+        {notice && <p role="status" className="rounded-md border border-[var(--border-default)] p-3 text-sm">{notice}</p>}
+        {view === "bank" && <><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-semibold">技术题库</h2><p className="mt-1 text-sm text-[var(--text-secondary)]">{source}；首次加载需要平台内容服务。</p></div><div className="flex items-center gap-2"><label htmlFor="interview-count" className="text-sm">题量</label><select id="interview-count" className={field} value={count} onChange={e => setCount(Number(e.target.value))}><option value={5}>5</option><option value={10}>10</option><option value={20}>20</option></select><button className={button} type="button" disabled={busy || !filtered.length} onClick={() => void start(filtered.slice(0, count))}>开始专项训练</button></div></div>
+          <div className="grid gap-2 sm:grid-cols-3"><label className="relative sm:col-span-1"><span className="sr-only">搜索题目</span><Search size={15} className="absolute left-3 top-3 text-[var(--text-muted)]" /><input className={`${field} w-full pl-9`} placeholder="搜索题目或知识点" value={search} onChange={e => { setSearch(e.target.value); setPage(0); }} /></label><select aria-label="技术领域" className={field} value={domain} onChange={e => { setDomain(e.target.value); setPage(0); }}><option value="">全部领域</option>{domains.map(d => <option key={d} value={d}>{d}</option>)}</select><select aria-label="题目类型" className={field} value={kind} onChange={e => { setKind(e.target.value); setPage(0); }}><option value="">全部题型</option><option value="choice">选择题</option><option value="open">开放题</option></select></div>
+          <div className={`${panel} divide-y divide-[var(--border-default)]`}>{pageItems.map(q => <div key={q.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"><div className="min-w-0"><p className="text-sm font-medium">{q.prompt}</p><p className="mt-1 text-xs text-[var(--text-muted)]">{q.domainSlug} · {q.questionType === "choice" ? "选择题" : "开放题"} · {q.difficulty}{q.nodeTitle ? ` · ${q.nodeTitle}` : ""}</p></div><button className={button} type="button" disabled={busy} onClick={() => void start([q])}>练习</button></div>)}{!pageItems.length && <p className="p-6 text-center text-sm text-[var(--text-muted)]">没有符合条件的题目。</p>}</div>
+          <div className="flex items-center justify-between text-sm text-[var(--text-secondary)]"><span>共 {filtered.length} 题</span><div className="flex items-center gap-2"><button className={button} type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>上一页</button><span>{page + 1} / {Math.max(1, Math.ceil(filtered.length / 12))}</span><button className={button} type="button" disabled={(page + 1) * 12 >= filtered.length} onClick={() => setPage(page + 1)}>下一页</button></div></div></>}
+        {view === "training" && (!active || !question ? <div className={`${panel} p-8 text-center text-sm text-[var(--text-muted)]`}>请从题库开始训练，或在历史记录中恢复会话。</div> : <>
+          <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">{active.completed ? "会话回顾" : "专项训练"}</h2><p className="mt-1 text-sm text-[var(--text-secondary)]">第 {index + 1} / {active.questions.length} 题 · 已提交 {Object.keys(active.submissions).length} 题 · 本地规则模式</p></div>{!active.completed && <button type="button" className={button} disabled={busy} onClick={() => void finish()}>结束并查看记录</button>}</div>
+          <div className={`${panel} p-5 sm:p-6`}><p className="text-xs text-[var(--text-muted)]">{question.domainSlug} · {question.questionType === "choice" ? "选择题" : "开放题"} · {question.difficulty}</p><h3 className="mt-3 text-lg font-semibold leading-relaxed">{question.prompt}</h3>{question.nodeSlug && <Link className="mt-2 inline-block text-sm text-[var(--accent-text)]" href={`/knowledge/${question.nodeSlug}`}>关联知识：{question.nodeTitle || question.nodeSlug} ↗</Link>}
+            {question.questionType === "choice" ? <fieldset className="mt-5 space-y-2"><legend className="mb-2 text-sm font-medium">选择你的答案</legend>{question.optionsJson.map(option => <label key={option} className="flex cursor-pointer items-start gap-2 rounded-md border border-[var(--border-default)] p-3 text-sm"><input type="radio" name={`question-${question.id}`} value={option.slice(0, 1)} checked={draft === option.slice(0, 1)} disabled={Boolean(result) || active.completed} onChange={e => setDraft(e.target.value)} />{option}</label>)}</fieldset> : <div className="mt-5"><label htmlFor="interview-answer" className="mb-2 block text-sm font-medium">你的回答</label><textarea id="interview-answer" rows={8} maxLength={4000} className={`${field} w-full resize-y`} disabled={Boolean(result) || active.completed} value={draft} onChange={e => setDraft(e.target.value)} onBlur={flushDraft} placeholder="写下你的思路，草稿会自动保存到本机…" /></div>}
+            {!result && !active.completed && <button type="button" className="mt-4 rounded-md bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent-foreground)] disabled:opacity-50" disabled={busy || !draft.trim()} onClick={() => void submit()}>提交回答</button>}
+            {result && <div className="mt-5 border-t border-[var(--border-default)] pt-4 text-sm"><h4 className="font-semibold">本地规则结果</h4>{result.evaluation.kind === "choice" ? <p className="mt-2">{result.evaluation.correct ? "回答正确" : `回答不正确；正确答案：${result.evaluation.answer}`}</p> : <><p className="mt-2 text-[var(--text-secondary)]">仅匹配评分要点的完整字面文本，不判断语义、正确性或专业能力。</p><p className="mt-2">字面命中：{result.evaluation.matched.join("、") || "无"}</p><p className="mt-1">未字面命中：{result.evaluation.missing.join("、") || "无"}</p></>}<details className="mt-3"><summary className="cursor-pointer font-medium">查看参考答案与预设追问</summary><p className="mt-2 whitespace-pre-wrap text-[var(--text-secondary)]">{question.standardAnswer}</p>{question.followUpsJson.map((f, i) => <details key={i} className="mt-2"><summary className="cursor-pointer">{f.q}</summary><p className="mt-1 text-[var(--text-secondary)]">{f.a}</p></details>)}</details></div>}
           </div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">AI 面试训练与能力测评</h1>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            客观题测验自动判分并同步知识点掌握度（<code className="font-mono text-xs">quizPassed</code>）与错题本；开放题围绕四维递进追问与评分标准自评。
-          </p>
-        </div>
-        <div className="flex items-center gap-2 text-xs">
-          <span className="rounded border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 font-mono">
-            本次作答 {correctCount}/{answeredCount}
-          </span>
-          <label htmlFor="interview-domain-filter" className="sr-only">按领域筛选面试题</label>
-          <select id="interview-domain-filter" value={domain} onChange={(e) => setDomain(e.target.value)} className="rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1.5">
-            <option value="">全部领域</option>
-            {domains.map((d) => <option key={d} value={d}>{d.toUpperCase()}</option>)}
-          </select>
-        </div>
-      </div>
-
-      <div className="flex gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 text-xs w-fit">
-        {[
-          { id: "quiz", label: `能力测评 · 选择题 (${questions.filter((q) => q.questionType === "choice").length})` },
-          { id: "open", label: `模拟面试 · 开放追问 (${questions.filter((q) => q.questionType === "open").length})` },
-          { id: "wrong", label: `错题本 (${wrongIds.size})` },
-        ].map((t) => (
-          <button key={t.id} type="button" aria-pressed={mode === t.id} onClick={() => setMode(t.id as typeof mode)} className={`rounded-md px-3.5 py-2 font-medium ${mode === t.id ? "bg-[var(--accent)] text-white" : "text-[var(--text-secondary)]"}`}>
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="space-y-4">
-        {visible.map((q, idx) => {
-          const dm = DIFFICULTY_META[q.difficulty] ?? DIFFICULTY_META.intermediate;
-          const r = results[q.id];
-          return (
-            <div key={q.id} className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono font-bold text-[var(--text-muted)]">#{idx + 1}</span>
-                  <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent-text)]">{DIM_LABEL[q.dimension] || q.dimension}</span>
-                  <span className={`rounded border px-1.5 py-0 ${dm.bg} ${dm.color}`}>{dm.label}</span>
-                  <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0 font-mono text-[10.5px] uppercase">{q.domainSlug}</span>
-                  {q.nodeSlug && <Link href={`/knowledge/${q.nodeSlug}`} className="text-[11px] text-[var(--accent-text)] hover:underline">→ 复习《{q.nodeTitle}》</Link>}
-                </div>
-                {mode === "wrong" && (
-                  <button type="button" onClick={() => removeWrong(q.id)} className="nx-text-error inline-flex items-center gap-1 text-[11px] hover:underline">
-                    <Trash2 className="h-3 w-3" /> 移出错题本
-                  </button>
-                )}
-              </div>
-
-              <p className="text-sm font-semibold text-[var(--text-primary)] leading-relaxed">{q.prompt}</p>
-
-              {q.questionType === "choice" ? (
-                <div className="grid gap-2">
-                  {q.optionsJson.map((opt) => {
-                    const letter = opt.slice(0, 1);
-                    const picked = answers[q.id] === letter;
-                    const isRight = r && q.correctAnswer === letter;
-                    const isWrongPick = r && picked && !r.isCorrect;
-                    return (
-                      <button
-                        key={opt}
-                        type="button"
-                        onClick={() => {
-                          setAnswers({ ...answers, [q.id]: letter });
-                          if (!r) submitAnswer(q, letter);
-                        }}
-                        className={`rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
-                          isRight
-                            ? "nx-state-success"
-                            : isWrongPick
-                            ? "nx-state-error"
-                            : picked
-                            ? "border-[var(--accent)] bg-[var(--accent-soft)]"
-                            : "border-[var(--border-default)] hover:border-[var(--accent)]"
-                        }`}
-                      >
-                        {opt}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <label htmlFor={`interview-answer-${q.id}`} className="sr-only">回答面试题：{q.prompt}</label>
-                  <textarea
-                    id={`interview-answer-${q.id}`}
-                    rows={3}
-                    value={answers[q.id] || ""}
-                    onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })}
-                    placeholder="用结构化思路写出你的面试回答（原理 + 权衡 + 工程落地）..."
-                    className="w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 text-xs leading-relaxed focus:border-[var(--accent)] focus:outline-none"
-                  />
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={submitting === q.id}
-                      onClick={() => submitAnswer(q, answers[q.id] || "")}
-                      className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3.5 py-1.5 font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-60"
-                    >
-                      {submitting === q.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                      提交并查看评分与追问
-                    </button>
-                    <button type="button" onClick={() => setOpenFU({ ...openFU, [q.id]: !openFU[q.id] })} className="inline-flex items-center gap-1 rounded border border-[var(--border-default)] px-2.5 py-1.5 text-[var(--text-secondary)]">
-                      {openFU[q.id] ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                      参考答案与 3 轮追问
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {r && (
-                <div className={`rounded-lg border p-3 ${r.isCorrect ? "nx-state-success" : "nx-state-error"}`}>
-                  <div className="flex items-center gap-1.5 font-semibold mb-1">
-                    {r.isCorrect ? <CheckCircle2 className="h-4 w-4 text-[var(--success)]" /> : <XCircle className="h-4 w-4 text-[var(--danger)]" />}
-                    <span>{r.isCorrect ? `通过 · ${r.score} 分` : `待加强 · ${r.score} 分`}</span>
-                  </div>
-                  <p className="text-[var(--text-secondary)] leading-relaxed">{r.feedback}</p>
-                </div>
-              )}
-
-              {(openFU[q.id] || (r && q.questionType === "open")) && (
-                <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-3.5 space-y-2.5">
-                  <div><strong className="text-[var(--text-primary)]">标准回答：</strong><p className="mt-0.5 text-[var(--text-secondary)] leading-relaxed">{q.standardAnswer}</p></div>
-                  {q.scoringRubric.length > 0 && (
-                    <div><strong className="text-[var(--success)]">评分依据：</strong><ul className="list-disc ml-4 text-[var(--text-secondary)]">{q.scoringRubric.map((sr, i) => <li key={i}>{sr}</li>)}</ul></div>
-                  )}
-                  {q.followUpsJson.map((fu, i) => (
-                    <div key={i} className="rounded bg-[var(--bg-canvas)] border border-[var(--border-default)] p-2.5">
-                      <p className="font-semibold text-[var(--accent-text)]">递进追问 {i + 1}：{fu.q}</p>
-                      <p className="mt-1 text-[var(--text-secondary)]">{fu.a}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
-        {visible.length === 0 && (
-          <div className="rounded-lg border border-dashed border-[var(--border-strong)] py-16 text-center text-xs text-[var(--text-muted)]">
-            {mode === "wrong" ? "错题本为空！登录后答错的题目会自动收录于此。" : "当前筛选下暂无题目。"}
-          </div>
-        )}
-      </div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><button className={button} type="button" disabled={busy || index === 0} onClick={() => void navigate(index - 1)}><ArrowLeft size={15} /> 上一题</button><span className="text-xs text-[var(--text-muted)]">草稿保存在本机；不等同于服务器同步</span><button className={button} type="button" disabled={busy || index === active.questions.length - 1} onClick={() => void navigate(index + 1)}>下一题 <ArrowRight size={15} /></button></div>
+        </>)}
+        {view === "history" && <><div><h2 className="text-lg font-semibold">训练历史</h2><p className="mt-1 text-sm text-[var(--text-secondary)]">仅统计本机事件；不计算未记录的回答时间或能力分数。</p></div>{sessions.length ? sessions.map(s => { const answers = Object.values(s.submissions); const choices = answers.filter(a => a.evaluation.kind === "choice"); const correct = choices.filter(a => a.evaluation.kind === "choice" && a.evaluation.correct).length; return <div key={s.id} className={`${panel} flex flex-wrap items-center justify-between gap-3 p-4`}><div><p className="flex items-center gap-2 text-sm font-medium"><History size={15} /> {new Date(s.startedAt).toLocaleString()} · {s.completed ? "已结束" : "进行中"}</p><p className="mt-1 text-xs text-[var(--text-secondary)]">{s.questions.length} 题 · 提交 {answers.length} 题 · 已答选择题 {correct}/{choices.length} 正确 · 开放题不赋能力总分</p></div><button type="button" className={button} onClick={() => openSession(s.id)}>{s.completed ? <BookOpen size={15} /> : <CheckCircle2 size={15} />}{s.completed ? "查看" : "继续"}</button></div>; }) : <div className={`${panel} p-8 text-center text-sm text-[var(--text-muted)]`}>暂无训练记录。</div>}</>}
+      </section>
     </div>
-  );
+  </div>;
 }
