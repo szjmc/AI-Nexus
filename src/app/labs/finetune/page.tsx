@@ -7,6 +7,8 @@ import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, Line
 import { runFinetuneLab, FINETUNE_MODELS, type FinetuneConfig, type TargetModule } from "@/lib/engines/finetune-engine";
 import { CodeBlock } from "@/components/code-block";
 import { useApp } from "@/components/providers";
+import { ModelPicker } from "@/components/models/model-picker";
+import { modelSnapshot, assertCompatibleSnapshot } from "@/lib/model-registry/snapshot";
 import { useMounted } from "@/lib/use-mounted";
 import { useExperimentRunRestore, type ExperimentRunRecord } from "@/lib/use-experiment-run-restore";
 
@@ -36,6 +38,8 @@ export default function FinetuneLabPage() {
 
   const applySavedRun = useCallback((run: ExperimentRunRecord) => {
     const saved = run.configJson;
+    assertCompatibleSnapshot(saved);
+    if (typeof saved.modelId !== "string" || !FINETUNE_MODELS.some(model => model.id === saved.modelId)) throw new Error("该实验的模型尚不支持计算，无法恢复配置。");
     setLearningNote(typeof run.inputJson.learningNote === "string" ? run.inputJson.learningNote.slice(0, 500) : "");
     const number = (key: string, fallback: number, min: number, max: number) => {
       const value = saved[key];
@@ -106,7 +110,7 @@ export default function FinetuneLabPage() {
         title: `微调 · ${res.model.name} ${cfg.method.toUpperCase()} r=${cfg.rank}`,
         mode: "educational_sim",
         inputJson: { learningNote },
-        configJson: cfg as unknown as Record<string, unknown>,
+        configJson: { ...cfg, ...modelSnapshot(cfg.modelId) },
         outputJson: { active: res.active, comparison: res.comparison, trainingPlan: res.trainingPlan, curves: res.curves, matrixPreview: res.matrixPreview, yamlConfig: res.yamlConfig, simulationNotice: res.simulationNotice },
         metricsJson: {
           totalVramGB: res.active.totalGB,
@@ -122,7 +126,7 @@ export default function FinetuneLabPage() {
   };
 
   const exportRun = () => {
-    const payload = { experiment: "finetune", exportedAt: new Date().toISOString(), input: { learningNote }, config: cfg, result: { active: res.active, comparison: res.comparison, trainingPlan: res.trainingPlan, curves: res.curves, matrixPreview: res.matrixPreview, yamlConfig: res.yamlConfig, simulationNotice: res.simulationNotice } };
+    const payload = { experiment: "finetune", exportedAt: new Date().toISOString(), input: { learningNote }, config: { ...cfg, ...modelSnapshot(cfg.modelId) }, result: { active: res.active, comparison: res.comparison, trainingPlan: res.trainingPlan, curves: res.curves, matrixPreview: res.matrixPreview, yamlConfig: res.yamlConfig, simulationNotice: res.simulationNotice } };
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -157,12 +161,7 @@ export default function FinetuneLabPage() {
 
       <div className="grid gap-5 lg:grid-cols-12">
         <aside className="lg:col-span-4 space-y-3.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 text-xs">
-          <div>
-            <label htmlFor="finetune-model" className="mb-1 block font-semibold">基座模型</label>
-            <select id="finetune-model" value={cfg.modelId} onChange={(e) => setCfg({ ...cfg, modelId: e.target.value })} className="w-full rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs">
-              {FINETUNE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.paramsB}B · {m.source})</option>)}
-            </select>
-          </div>
+          <ModelPicker label="微调" value={cfg.modelId} onChange={(modelId) => setCfg({ ...cfg, modelId })} />
           <div className="grid grid-cols-3 gap-1">
             {(["full", "lora", "qlora"] as const).map((m) => (
               <button key={m} type="button" aria-pressed={cfg.method === m} onClick={() => setCfg({ ...cfg, method: m })} className={`rounded border py-1.5 font-medium ${cfg.method === m ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border-default)] bg-[var(--bg-canvas)]"}`}>
@@ -245,7 +244,7 @@ export default function FinetuneLabPage() {
 
           {/* VRAM Comparison Bar Chart */}
           <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-4">
-            <h2 className="text-xs font-semibold mb-3">Full FT vs LoRA vs QLoRA 显存构成精确对比 (GB)</h2>
+            <h2 className="text-xs font-semibold mb-3">Full FT vs LoRA vs QLoRA 显存构成教学估算 (GB)</h2>
             <div className="h-[220px] w-full">
               {mounted && (
                 <ResponsiveContainer width="100%" height="100%">
@@ -268,7 +267,7 @@ export default function FinetuneLabPage() {
           {/* Simulated Loss/LR Curve + Matrix Preview */}
           <div className="grid gap-4 xl:grid-cols-12">
             <div className="xl:col-span-7 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-4">
-              <h2 className="text-xs font-semibold mb-2">Loss & 学习率曲线（教学模拟 · 调低 Dropout 可观察过拟合）</h2>
+              <h2 className="text-xs font-semibold mb-2">Loss & 学习率曲线（教学模拟，与真实训练无必然关系）</h2>
               <div className="h-[210px] w-full">
                 {mounted && (
                   <ResponsiveContainer width="100%" height="100%">
@@ -302,7 +301,7 @@ export default function FinetuneLabPage() {
             </div>
           </div>
 
-          <CodeBlock code={res.yamlConfig} language="yaml" title="自动生成的 LLaMA-Factory 微调配置 (train_lora.yaml)" env="LLaMA-Factory >= 0.9" maxHeight="max-h-[260px]" />
+          <CodeBlock code={res.yamlConfig} language="yaml" title="微调配置（兼容性未验证，已停用）" maxHeight="max-h-[260px]" />
         </div>
       </div>
     </div>

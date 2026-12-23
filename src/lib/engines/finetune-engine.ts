@@ -3,28 +3,8 @@
  * Loss/LR curves are deterministic teaching simulations; this engine does not train a model.
  */
 
-export interface ModelSpec {
-  id: string;
-  name: string;
-  paramsB: number;
-  layers: number;
-  hiddenSize: number;
-  numHeads: number;
-  numKvHeads: number;
-  headDim: number;
-  intermediateSize: number;
-  source: string;
-}
-
-export const FINETUNE_MODELS: ModelSpec[] = [
-  { id: "llama-3.1-8b", name: "Llama-3.1-8B", paramsB: 8.03, layers: 32, hiddenSize: 4096, numHeads: 32, numKvHeads: 8, headDim: 128, intermediateSize: 14336, source: "Meta Llama 3.1 (2024-07)" },
-  { id: "qwen2.5-7b", name: "Qwen2.5-7B", paramsB: 7.62, layers: 28, hiddenSize: 3584, numHeads: 28, numKvHeads: 4, headDim: 128, intermediateSize: 18944, source: "Alibaba Qwen2.5 (2024-09)" },
-  { id: "qwen2.5-14b", name: "Qwen2.5-14B", paramsB: 14.77, layers: 48, hiddenSize: 5120, numHeads: 40, numKvHeads: 8, headDim: 128, intermediateSize: 13824, source: "Alibaba Qwen2.5 (2024-09)" },
-  { id: "qwen2.5-32b", name: "Qwen2.5-32B", paramsB: 32.76, layers: 64, hiddenSize: 5120, numHeads: 40, numKvHeads: 8, headDim: 128, intermediateSize: 27648, source: "Alibaba Qwen2.5 (2024-09)" },
-  { id: "gemma-2-9b", name: "Gemma-2-9B", paramsB: 9.24, layers: 42, hiddenSize: 3584, numHeads: 16, numKvHeads: 8, headDim: 256, intermediateSize: 14336, source: "Google Gemma 2 (2024-06)" },
-  { id: "mistral-7b-v0.3", name: "Mistral-7B-v0.3", paramsB: 7.25, layers: 32, hiddenSize: 4096, numHeads: 32, numKvHeads: 8, headDim: 128, intermediateSize: 14336, source: "Mistral AI (2024-05)" },
-  { id: "llama-3.3-70b", name: "Llama-3.3-70B", paramsB: 70.55, layers: 80, hiddenSize: 8192, numHeads: 64, numKvHeads: 8, headDim: 128, intermediateSize: 28672, source: "Meta Llama 3.3 (2024-12)" },
-];
+import { FINETUNE_MODELS, type ModelSpec } from "@/lib/model-registry/legacy-models";
+export { FINETUNE_MODELS, type ModelSpec } from "@/lib/model-registry/legacy-models";
 
 export type TargetModule = "q_proj" | "k_proj" | "v_proj" | "o_proj" | "gate_proj" | "up_proj" | "down_proj";
 
@@ -163,7 +143,8 @@ function calcMethodBreakdown(
 }
 
 export function runFinetuneLab(config: FinetuneConfig): FinetuneResult {
-  const model = FINETUNE_MODELS.find((m) => m.id === config.modelId) ?? FINETUNE_MODELS[1];
+  const model = FINETUNE_MODELS.find((m) => m.id === config.modelId);
+  if (!model) throw new Error("未知模型或架构暂不支持微调估算");
   const scalingFactor = Number((config.alpha / Math.max(1, config.rank)).toFixed(3));
 
   const comparison: VramBreakdown[] = [
@@ -216,28 +197,7 @@ export function runFinetuneLab(config: FinetuneConfig): FinetuneResult {
     })
   );
 
-  const yamlConfig = `### LLaMA-Factory 微调配置（由 AI Nexus 自动生成）
-model_name_or_path: ${model.name}
-stage: sft
-do_train: true
-finetuning_type: ${config.method === "full" ? "full" : "lora"}
-${config.method === "qlora" ? "quantization_bit: 4\nquantization_method: bitsandbytes\n" : ""}lora_rank: ${config.rank}
-lora_alpha: ${config.alpha}
-lora_dropout: ${config.dropout}
-lora_target: ${config.targetModules.join(",")}
-
-dataset: domain_sft_alpaca
-max_samples: ${config.datasetSize}
-cutoff_len: ${config.seqLen}
-per_device_train_batch_size: ${config.batchSize}
-gradient_accumulation_steps: ${config.gradientAccumulationSteps}
-learning_rate: ${config.learningRate.toExponential(1)}
-num_train_epochs: ${config.epochs}.0
-lr_scheduler_type: cosine
-warmup_ratio: 0.1
-bf16: true
-gradient_checkpointing: ${config.gradientCheckpointing}
-output_dir: saves/${model.id}/${config.method}-r${config.rank}`;
+  const yamlConfig = "# 暂不生成训练配置：模型仓库、框架版本及兼容性尚未验证。";
 
   return {
     model,
@@ -249,6 +209,6 @@ output_dir: saves/${model.id}/${config.method}-r${config.rank}`;
     curves,
     matrixPreview: { d, r: rVis, B, A, deltaW },
     yamlConfig,
-    simulationNotice: "参数量与显存估算基于模型公开结构参数精确计算；Loss / LR 曲线为教学模拟结果，真实训练任务需提交至独立 GPU 训练集群（如 LLaMA-Factory / DeepSpeed / FSDP）。",
+    simulationNotice: `${model.id.startsWith("catalog:") ? "模型结构来自官方配置" : "历史教学规格未逐项核验"}；参数与显存均为假设下的估算，不保证可运行。Loss / LR 曲线为教学模拟，不代表真实训练。`,
   };
 }

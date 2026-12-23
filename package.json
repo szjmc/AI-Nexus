@@ -18,7 +18,8 @@
     "test:runtime": "tsx --test src/runtime/*.test.ts",
     "test:learning": "tsx --test src/lib/learning/*.test.ts",
     "test:interview": "tsx --test src/lib/interview/*.test.ts",
-    "test:career": "tsx --test src/lib/career/*.test.ts"
+    "test:career": "tsx --test src/lib/career/*.test.ts",
+    "test:models": "tsx --test src/lib/model-registry/*.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/noto-sans-sc": "^5.3.2",

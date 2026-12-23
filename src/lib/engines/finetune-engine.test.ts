@@ -31,12 +31,10 @@ test("fine-tuning plan derives optimizer steps from dataset and effective batch 
   assert.ok(result.curves.length <= 160);
 });
 
-test("generated training config uses the configured sample and accumulation counts", () => {
+test("unverified training framework configurations are not generated", () => {
   const result = runFinetuneLab(baseConfig);
-
-  assert.match(result.yamlConfig, /max_samples: 1025/);
-  assert.match(result.yamlConfig, /gradient_accumulation_steps: 4/);
-  assert.match(result.yamlConfig, /per_device_train_batch_size: 2/);
+  assert.match(result.yamlConfig, /尚未验证/);
+  assert.doesNotMatch(result.yamlConfig, /model_name_or_path/);
 });
 
 test("the fine-tuning curve is explicitly described as a teaching simulation", () => {

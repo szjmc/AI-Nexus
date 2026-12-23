@@ -1,11 +1,5 @@
-/**
- * LLM Inference & Deployment Lab Engine:
- * - Exact KV Cache VRAM calculation (MHA / GQA / MQA / MLA comparison)
- * - Quantization VRAM comparison (FP16 / FP8 / INT8 / INT4)
- * - Continuous Batching vs Static Batching simulation
- * - PagedAttention block allocation visualization
- * - TTFT / TPOT / TPS / QPS roofline estimates
- * - Deployment config generator (vLLM, SGLang, Ollama, Docker Compose)
+/** Historical dense-only teaching estimates. Timelines are presets, not runtime traces.
+ * Deployment generation is disabled pending framework and model validation.
  */
 
 import { FINETUNE_MODELS, type ModelSpec } from "./finetune-engine";
@@ -105,7 +99,8 @@ function bytesPerWeight(p: QuantPrecision): number {
 }
 
 export function runInferenceLab(config: InferenceConfig): InferenceResult {
-  const model = FINETUNE_MODELS.find((m) => m.id === config.modelId) ?? FINETUNE_MODELS[0];
+  const model = FINETUNE_MODELS.find((m) => m.id === config.modelId);
+  if (!model) throw new Error("未知模型或架构暂不支持推理估算");
   const gpu = GPU_SPECS.find((g) => g.id === config.gpuId) ?? GPU_SPECS[2];
   const architecture = {
     numLayers: Math.max(1, Math.min(160, Math.floor(config.numLayers ?? model.layers))),
@@ -152,12 +147,7 @@ export function runInferenceLab(config: InferenceConfig): InferenceResult {
       kvCacheGB: Number((mhaKv / architecture.numHeads).toFixed(2)),
       savingPct: Number(((1 - 1 / architecture.numHeads) * 100).toFixed(1)),
     },
-    {
-      kind: "MLA (低秩潜在压缩 ~1/12 估算)",
-      kvHeads: 1,
-      kvCacheGB: Number((mhaKv / 12).toFixed(2)),
-      savingPct: 91.7,
-    },
+
   ];
 
   // Roofline-based approximate TTFT (compute-bound prefill) & TPOT (memory-bandwidth-bound decode)
@@ -238,54 +228,8 @@ export function runInferenceLab(config: InferenceConfig): InferenceResult {
   const pagedWastePct = Number((((totalAllocated - totalUsed) / Math.max(1, totalAllocated)) * 100).toFixed(1));
   const contiguousWastePct = 61.5;
 
-  const quantFlag =
-    config.precision === "fp8"
-      ? " --quantization fp8"
-      : config.precision === "int4"
-      ? " --quantization awq"
-      : "";
-
-  const deployConfigs = {
-    vllm: `vllm serve ${model.name} \\
-  --tensor-parallel-size ${config.gpuCount} \\
-  --max-model-len ${Math.min(32768, Math.max(4096, totalSeq))} \\
-  --gpu-memory-utilization 0.90 \\
-  --max-num-seqs ${config.batchSize} \\
-  --block-size ${config.blockSize} \\
-  --enable-prefix-caching${quantFlag} \\
-  --port 8000`,
-    sglang: `python3 -m sglang.launch_server \\
-  --model-path ${model.name} \\
-  --tp ${config.gpuCount} \\
-  --context-length ${Math.min(32768, Math.max(4096, totalSeq))} \\
-  --mem-fraction-static 0.88 \\
-  --port 30000`,
-    dockerCompose: `services:
-  llm-engine:
-    image: vllm/vllm-openai:latest
-    runtime: nvidia
-    ports:
-      - "8000:8000"
-    environment:
-      - HUGGING_FACE_HUB_TOKEN=\${HF_TOKEN}
-    command: >
-      --model ${model.name}
-      --tensor-parallel-size ${config.gpuCount}
-      --max-num-seqs ${config.batchSize}
-      --enable-prefix-caching
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: ${config.gpuCount}
-              capabilities: [gpu]`,
-    ollama: `# 适用于本地开发/中小并发场景
-FROM ${model.id.toLowerCase()}
-PARAMETER num_ctx ${Math.min(16384, totalSeq)}
-PARAMETER temperature 0.2
-SYSTEM "你是一个严谨的 AI 技术助手。"`,
-  };
+  const unavailable = "# 暂不生成部署配置：模型仓库、框架版本和量化兼容性尚未验证。";
+  const deployConfigs = { vllm: unavailable, sglang: unavailable, dockerCompose: unavailable, ollama: unavailable };
 
   return {
     model,
@@ -307,6 +251,6 @@ SYSTEM "你是一个严谨的 AI 技术助手。"`,
     pagedWastePct,
     contiguousWastePct,
     deployConfigs,
-    note: "显存占用为精确结构公式计算；TTFT/TPOT/TPS 为基于 Roofline 模型的理论近似估算（假设 42% MFU 与 68% 显存带宽利用率），非实机压测数据。",
+    note: "历史教学模型规格未逐项核验；权重、激活和总显存均为假设估算，不表示已验证可部署。TTFT/TPOT/TPS 为教学近似，非实测。批处理与分页图为预设教学示意，非真实调度模拟。",
   };
 }

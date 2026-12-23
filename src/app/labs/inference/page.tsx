@@ -7,6 +7,8 @@ import { runInferenceLab, GPU_SPECS, type InferenceConfig, type QuantPrecision }
 import { FINETUNE_MODELS } from "@/lib/engines/finetune-engine";
 import { CodeBlock } from "@/components/code-block";
 import { useApp } from "@/components/providers";
+import { ModelPicker } from "@/components/models/model-picker";
+import { modelSnapshot, assertCompatibleSnapshot } from "@/lib/model-registry/snapshot";
 import { useExperimentRunRestore, type ExperimentRunRecord } from "@/lib/use-experiment-run-restore";
 
 const DEFAULT_INFERENCE_CONFIG: InferenceConfig = {
@@ -31,8 +33,10 @@ export default function InferenceLabPage() {
 
   const applySavedRun = useCallback((run: ExperimentRunRecord) => {
     const saved = run.configJson;
+    assertCompatibleSnapshot(saved);
     setLearningNote(typeof run.inputJson.learningNote === "string" ? run.inputJson.learningNote.slice(0, 500) : "");
-    const model = FINETUNE_MODELS.find((candidate) => candidate.id === saved.modelId) ?? FINETUNE_MODELS[0];
+    const model = FINETUNE_MODELS.find((candidate) => candidate.id === saved.modelId);
+    if (!model) throw new Error("该实验的模型尚不支持计算，无法恢复配置。");
     const numeric = (key: string, fallback: number, min: number, max: number) => {
       const value = saved[key];
       return typeof value === "number" && Number.isFinite(value) ? Math.max(min, Math.min(max, Math.floor(value))) : fallback;
@@ -72,7 +76,7 @@ export default function InferenceLabPage() {
         title: `推理 · ${res.model.name} (${cfg.precision.toUpperCase()}) × ${cfg.gpuCount} GPU`,
         mode: "real_math",
         inputJson: { learningNote },
-        configJson: cfg as unknown as Record<string, unknown>,
+        configJson: { ...cfg, ...modelSnapshot(cfg.modelId) },
         outputJson: { architecture: res.architecture, weightsGB: res.weightsGB, kvCacheGB: res.kvCacheGB, kvPerTokenKB: res.kvPerTokenKB, activationGB: res.activationGB, totalVramGB: res.totalVramGB, availableVramGB: res.availableVramGB, fitsInGpu: res.fitsInGpu, quantComparison: res.quantComparison, attentionComparison: res.attentionComparison, latency: res.latency, batchTimeline: res.batchTimeline, pagedBlocks: res.pagedBlocks, deployConfigs: res.deployConfigs },
         metricsJson: { totalVramGB: res.totalVramGB, kvCacheGB: res.kvCacheGB, architecture: res.architecture, ...res.latency },
         durationMs: calculationDurationMs,
@@ -88,7 +92,7 @@ export default function InferenceLabPage() {
   };
 
   const exportRun = () => {
-    const payload = { experiment: "inference", exportedAt: new Date().toISOString(), input: { learningNote }, config: cfg, result: res };
+    const payload = { experiment: "inference", exportedAt: new Date().toISOString(), input: { learningNote }, config: { ...cfg, ...modelSnapshot(cfg.modelId) }, result: res };
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -129,15 +133,10 @@ export default function InferenceLabPage() {
 
       <div className="grid gap-5 lg:grid-cols-12">
         <aside className="lg:col-span-4 space-y-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 text-xs h-fit">
-          <div>
-            <label htmlFor="inference-model" className="mb-1 block font-semibold">部署模型</label>
-            <select id="inference-model" value={cfg.modelId} onChange={(e) => {
-              const model = FINETUNE_MODELS.find((candidate) => candidate.id === e.target.value) ?? FINETUNE_MODELS[0];
-              setCfg({ ...cfg, modelId: e.target.value, numLayers: model.layers, numHeads: model.numHeads, numKvHeads: model.numKvHeads, headDim: model.headDim });
-            }} className="w-full rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs">
-              {FINETUNE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.layers}L / {m.numKvHeads} KV头)</option>)}
-            </select>
-          </div>
+          <ModelPicker label="推理" value={cfg.modelId} onChange={(modelId) => {
+            const model = FINETUNE_MODELS.find((candidate) => candidate.id === modelId);
+            if (model) setCfg({ ...cfg, modelId, numLayers: model.layers, numHeads: model.numHeads, numKvHeads: model.numKvHeads, headDim: model.headDim });
+          }} />
           <div className="rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3">
             <div className="mb-2 flex items-center justify-between gap-2"><span className="font-semibold">KV Cache 架构参数</span><span className="font-mono text-[9px] text-[var(--text-muted)]">当前公式使用下列参数</span></div>
             <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
@@ -205,7 +204,7 @@ export default function InferenceLabPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="inline-flex items-center gap-1.5 font-semibold">
                 {res.fitsInGpu ? <CheckCircle2 className="h-4 w-4 text-[var(--success)]" /> : <AlertTriangle className="h-4 w-4 text-[var(--danger)]" />}
-                {res.fitsInGpu ? "显存充裕，可安全装载" : "显存超限 (OOM 风险)！请增加 GPU 卡数、开启 FP8/INT4 量化或降低并发"}
+                {res.fitsInGpu ? "理论估算低于总显存上限，未验证可部署" : "按简化假设估算超限；量化和多卡兼容性均需另行验证"}
               </span>
               <span className="font-mono font-bold tabular-nums">{res.totalVramGB} GB / {res.availableVramGB} GB ({res.utilizationPct}%)</span>
             </div>
@@ -240,7 +239,7 @@ export default function InferenceLabPage() {
           {/* MHA/GQA/MLA & Quant Comparison */}
           <div className="grid gap-4 md:grid-cols-2 text-xs">
             <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3.5">
-              <h3 className="font-semibold mb-2">MHA / GQA / MQA / MLA KV Cache 对比</h3>
+              <h3 className="font-semibold mb-2">MHA / GQA / MQA KV Cache 对比（不含 MLA）</h3>
               <div className="space-y-1.5 font-mono text-[11px]">
                 {res.attentionComparison.map((a) => (
                   <div key={a.kind} className="flex items-center justify-between border-b border-[var(--border-default)] py-1 last:border-0">
@@ -257,7 +256,7 @@ export default function InferenceLabPage() {
                   <div key={q.precision} className="flex items-center justify-between border-b border-[var(--border-default)] py-1 last:border-0">
                     <span className="font-semibold">{q.precision}</span>
                     <span>权重 {q.weightsGB}GB · 总 {q.totalGB}GB</span>
-                    <span className={q.fits ? "text-[var(--success)]" : "text-[var(--danger)]"}>{q.fits ? "✓ 适配" : "✕ 超限"}</span>
+                    <span className={q.fits ? "text-[var(--success)]" : "text-[var(--danger)]"}>{q.fits ? "估算未超限" : "✕ 超限"}</span>
                   </div>
                 ))}
               </div>
@@ -290,7 +289,7 @@ export default function InferenceLabPage() {
           {/* PagedAttention Physical Blocks */}
           <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs">
-              <h3 className="font-semibold">PagedAttention 物理显存 Block 池（24 块 × {cfg.blockSize} tok · 含 Shared Prefix）</h3>
+              <h3 className="font-semibold">PagedAttention 预设教学示意（24 块 × {cfg.blockSize} tok · 含 Shared Prefix）</h3>
               <span className="font-mono text-[11px]">分页内部碎片 <strong className="text-[var(--success)]">{res.pagedWastePct}%</strong> vs 传统连续预留 <strong className="text-[var(--danger)]">{res.contiguousWastePct}%</strong></span>
             </div>
             <div className="grid grid-cols-6 sm:grid-cols-8 md:grid-cols-12 gap-1.5">
@@ -318,7 +317,7 @@ export default function InferenceLabPage() {
                 </button>
               ))}
             </div>
-            <CodeBlock code={res.deployConfigs[deployTab]} language={deployTab === "dockerCompose" ? "yaml" : "bash"} title={`一键生成部署配置 (${deployTab})`} />
+            <CodeBlock code={res.deployConfigs[deployTab]} language={deployTab === "dockerCompose" ? "yaml" : "bash"} title={`部署配置（未验证，不生成） (${deployTab})`} />
           </div>
         </div>
       </div>
