@@ -110,6 +110,69 @@ export function AssistantDrawer() {
 
   if (!assistantOpen) return null;
 
+  /* §22 上下文感知快捷动作：按页面类型提供不同能力，动作直接驱动真实 RAG/LLM 引擎 */
+  const CONTEXT_ACTIONS: Record<string, { label: string; mode?: "explain" | "formula" | "debug" | "compare" | "socratic" | "interview"; prompt: string }[]> = {
+    knowledge: [
+      { label: "解释概念", mode: "explain", prompt: `请用直观例子讲清 ${assistantContext.title || "当前知识点"} 的核心概念。` },
+      { label: "类比讲解", mode: "explain", prompt: `用一个生活中的类比讲清 ${assistantContext.title || "当前知识点"}，再回到严格定义。` },
+      { label: "原理推导", mode: "formula", prompt: `请一步步推导 ${assistantContext.title || "当前知识点"} 的核心公式与复杂度。` },
+    ],
+    lab: [
+      { label: "解释参数", mode: "explain", prompt: `解释当前实验 ${assistantContext.title || ""} 中各参数的含义与取值影响。` },
+      { label: "分析结果", mode: "debug", prompt: `基于当前实验结果分析：结果是否符合预期？偏差可能来自哪里？` },
+      { label: "实验建议", mode: "socratic", prompt: `基于当前实验参数与结果，提出 2-3 个值得尝试的对照实验并说明验证目标。` },
+    ],
+    code: [
+      { label: "分析错误", mode: "debug", prompt: `帮我分析当前代码中的报错或潜在问题，给出定位思路。` },
+      { label: "分阶段提示", mode: "socratic", prompt: `不要直接给答案，针对当前代码任务给我分阶段提示，一步步引导我完成。` },
+      { label: "代码审查", mode: "debug", prompt: `请审查当前代码：指出正确性问题、可读性问题与可以优化的点。` },
+    ],
+    project: [
+      { label: "业务分析", mode: "explain", prompt: `帮我分析当前项目任务的业务背景、真实诉求与验收要点。` },
+      { label: "架构指导", mode: "compare", prompt: `针对当前项目任务，给出可选架构方案与权衡（含风险与实施成本）。` },
+      { label: "故障定位", mode: "debug", prompt: `当前项目出现故障，请按日志、调用链、配置、数据状态的顺序带我定位问题。` },
+    ],
+    interview: [
+      { label: "动态追问", mode: "interview", prompt: `就我刚才的回答继续追问，深入考察我的理解深度。` },
+      { label: "回答评价", mode: "interview", prompt: `从技术准确性、完整性、表达逻辑三个维度评价我的上一回答，并给出改进点。` },
+      { label: "表达优化", mode: "interview", prompt: `帮我把回答组织成更有结构的表达：结论先行，分点展开，控制时长。` },
+    ],
+    paths: [
+      { label: "路线规划", mode: "explain", prompt: `根据我的目标，帮我规划接下来 4 周的学习顺序并说明理由。` },
+      { label: "薄弱点分析", mode: "socratic", prompt: `基于我的学习记录，指出最可能的知识盲区并给出补强顺序。` },
+    ],
+    home: [
+      { label: "学习计划", mode: "explain", prompt: `根据我的学习目标和当前进度，帮我生成今日可执行的学习计划。` },
+      { label: "知识盲区", mode: "socratic", prompt: `分析我当前学习记录中的薄弱点，按优先级给出复习建议。` },
+      { label: "复习建议", mode: "explain", prompt: `根据遗忘曲线和我的学习记录，给出今天的复习清单。` },
+    ],
+    train: [
+      { label: "出题训练", mode: "interview", prompt: `围绕我最近学习的知识点出 3 道由浅入深的口述题，并给出评分要点。` },
+      { label: "错题讲解", mode: "explain", prompt: `讲解我最近答错的题目涉及的知识盲区，用例子补强。` },
+    ],
+    compare: [
+      { label: "推荐依据", mode: "compare", prompt: `解释当前技术选型的推荐依据与适用边界，哪些约束变化会改变结论？` },
+      { label: "架构差异", mode: "compare", prompt: `对比候选方案的架构差异、实施成本与技术风险。` },
+    ],
+    graph: [
+      { label: "学习路径", mode: "explain", prompt: `基于当前知识图谱，给我一条从当前节点到目标能力的最短学习路径。` },
+      { label: "前置梳理", mode: "explain", prompt: `梳理当前知识点的前置依赖，哪些必须先掌握？` },
+    ],
+    profile: [
+      { label: "学习计划", mode: "explain", prompt: `根据我的学习记录和掌握度，帮我制定下一步学习计划。` },
+      { label: "复习建议", mode: "explain", prompt: `根据遗忘曲线和我的学习记录，给出今天的复习清单。` },
+    ],
+    labs: [
+      { label: "选实验", mode: "explain", prompt: `根据我的学习目标，推荐我应该先做哪个实验，为什么？` },
+    ],
+    global: [
+      { label: "学习计划", mode: "explain", prompt: "根据我的学习目标和当前进度，帮我生成今日可执行的学习计划。" },
+      { label: "知识盲区", mode: "socratic", prompt: "分析我当前学习记录中的薄弱点，按优先级给出复习建议。" },
+      { label: "选型咨询", mode: "compare", prompt: "我有一个业务场景需要技术选型，帮我列出决策维度和候选方案。" },
+    ],
+  };
+
+  const actions = CONTEXT_ACTIONS[assistantContext.type] ?? CONTEXT_ACTIONS.global;
   const quickPrompts = assistantContext.title
     ? [
         `用直观例子讲清 ${assistantContext.title}`,
@@ -251,6 +314,24 @@ export function AssistantDrawer() {
       </div>
 
       <div className="border-t border-[var(--border-default)] bg-[var(--bg-surface)] p-3 space-y-2">
+        {/* §22 页面级快捷动作：随上下文切换 */}
+        <div className="flex flex-wrap gap-1">
+          <span className="inline-flex items-center rounded-full bg-[var(--accent-soft)] px-2 py-1 text-[10px] font-medium text-[var(--accent-text)]">
+            {assistantContext.title ? `上下文：${assistantContext.title}` : "全局上下文"}
+          </span>
+          {actions.map((a) => (
+            <button
+              key={a.label}
+              type="button"
+              onClick={() => sendMessage(a.prompt, a.mode)}
+              disabled={loading}
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)]/35 bg-[var(--accent-soft)]/40 px-2.5 py-1 text-[10.5px] font-medium text-[var(--accent-text)] hover:border-[var(--accent)] disabled:opacity-50"
+            >
+              <Sparkles className="h-2.5 w-2.5 shrink-0" />
+              {a.label}
+            </button>
+          ))}
+        </div>
         <div className="flex flex-wrap gap-1">
           {quickPrompts.map((qp) => (
             <button

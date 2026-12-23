@@ -505,3 +505,20 @@ button, a { -webkit-tap-highlight-color: transparent; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
 }
+
+/* ---------- V3.0 内容宽度与阅读节奏（§25） ----------
+   阅读页面收窄以保证长时间阅读的行长；实验 / 代码 / 项目工作台使用宽幅。
+   通过 .nx-read / .nx-workspace 工具类统一控制，避免各页各自为政。 */
+:root {
+  --read-width: 46rem; /* ≈ 75–85 字符/行的舒适阅读宽度 */
+  --workspace-width: 1440px;
+}
+.nx-read { max-width: var(--read-width); }
+.nx-workspace { max-width: var(--workspace-width); }
+
+/* 长文阅读的行高与段距节奏 */
+.nx-prose p { line-height: 1.85; }
+.nx-prose p + p { margin-top: 0.85em; }
+
+/* 页面状态提示：错误信息说明「发生了什么 / 原因 / 如何处理」时的统一强调 */
+.nx-state-title { font-weight: 600; }
