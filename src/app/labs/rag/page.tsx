@@ -11,6 +11,7 @@ import {
 } from "@/lib/engines/rag-engine";
 import { RichMarkdown } from "@/components/math-text";
 import { useApp } from "@/components/providers";
+import { recordEvent } from "@/lib/learning/store";
 import { useMounted } from "@/lib/use-mounted";
 import { useExperimentRunRestore, type ExperimentRunRecord } from "@/lib/use-experiment-run-restore";
 
@@ -134,7 +135,7 @@ function ConfigForm({ cfg, onChange, idPrefix }: { cfg: RagConfig; onChange: (c:
 }
 
 export default function RagLabPage() {
-  const { setAssistantContext, toast } = useApp();
+  const { setAssistantContext, toast, user } = useApp();
   const mounted = useMounted();
   const [doc, setDoc] = useState(DEFAULT_RAG_DOCUMENT);
   const [docName, setDocName] = useState("AI Nexus RAG 教学文档.md");
@@ -293,6 +294,28 @@ export default function RagLabPage() {
     toast(r.ok ? "RAG 实验及 13 阶段轨迹已持久化保存" : "保存失败", r.ok ? "success" : "error");
   };
 
+  const executeAndRecord = async () => {
+    try {
+      const started = performance.now();
+      const resultA = runRagPipeline(doc, query, { ...cfgA, documentName: docName }, activeGroundTruth);
+      const resultB = compareMode ? runRagPipeline(doc, query, { ...cfgB, documentName: docName }, comparisonGroundTruth) : null;
+      const elapsed = performance.now() - started;
+      setRunNonce((n) => n + 1);
+      await recordEvent({
+        event_id: crypto.randomUUID(), user_id: user ? String(user.id) : null, session_id: crypto.randomUUID(),
+        event_type: "experiment.completed", source_module: "rag-lab", resource_id: "rag",
+        knowledge_ids: ["hybrid-retrieval-rrf"], runtime_mode: "local", timestamp: new Date().toISOString(),
+        duration: elapsed, result: JSON.parse(JSON.stringify({ query, doc, docName, docMeta, learningNote,
+          configA: cfgA, configB: compareMode ? cfgB : null, relevanceLabels: activeGroundTruth,
+          answer: resultA.answer, metricsA: resultA.metrics, metricsB: resultB?.metrics ?? null })),
+        evidence_id: null, schema_version: 1, verification: "local_computation",
+      });
+      toast("执行结果已保存到本机学习事件", "success");
+    } catch {
+      toast("执行或本地记录保存失败，请检查浏览器存储后重试", "error");
+    }
+  };
+
   const exportRun = () => {
     const payload = { experiment: "rag", exportedAt: new Date().toISOString(), input: { query, doc, docName, docMeta, relevanceLabels: activeGroundTruth, learningNote }, config: { configA: cfgA, configB: compareMode ? cfgB : null }, result: { answer: resA.answer, citations: resA.citations, metrics: { A: resA.metrics, B: resB?.metrics ?? null }, stages: resA.stages } };
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
@@ -335,7 +358,7 @@ export default function RagLabPage() {
           <button type="button" aria-pressed={compareMode} onClick={() => setCompareMode((v) => !v)} className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium ${compareMode ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]" : "border-[var(--border-default)]"}`}>
             <GitCompare className="h-3.5 w-3.5" /> {compareMode ? "已开启 A/B 对比" : "开启 A/B 对比"}
           </button>
-          <button type="button" onClick={() => setRunNonce((n) => n + 1)} className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium hover:border-[var(--accent)]">
+          <button type="button" onClick={executeAndRecord} className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium hover:border-[var(--accent)]">
             <Play className="h-3.5 w-3.5 text-[var(--accent-text)]" /> 重新执行
           </button>
           <button type="button" onClick={exportRun} className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium hover:border-[var(--accent)]"><Download className="h-3.5 w-3.5" />导出 JSON</button>

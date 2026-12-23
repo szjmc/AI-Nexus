@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { X, Loader2, ShieldCheck } from "lucide-react";
 import { useApp } from "./providers";
 import { BrandLogo } from "./top-nav";
@@ -15,6 +15,45 @@ export function AuthModal() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!authOpen) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const dialog = dialogRef.current;
+    dialog?.querySelector<HTMLInputElement>("input")?.focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setAuthOpen(false);
+        return;
+      }
+      if (event.key !== "Tab" || !dialog) return;
+      const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])'
+      )).filter((element) => element.getClientRects().length > 0);
+      if (!focusable.length) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!dialog.contains(document.activeElement) || (event.shiftKey && document.activeElement === first)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      if (previousFocus?.isConnected) previousFocus.focus();
+    };
+  }, [authOpen, setAuthOpen]);
 
   if (!authOpen) return null;
 
@@ -74,11 +113,12 @@ export function AuthModal() {
   return (
     <div className="nx-backdrop fixed inset-0 z-[85] flex items-center justify-center px-4" onClick={() => setAuthOpen(false)}>
       <div
+        ref={dialogRef}
         role="dialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-label={tab === "login" ? "账号登录" : "注册新账号"}
-        onKeyDown={(event) => { if (event.key === "Escape") setAuthOpen(false); }}
-        className="nx-overlay w-full max-w-md p-6 shadow-md"
+        className="nx-overlay max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto p-6 shadow-md"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-5">
@@ -109,10 +149,10 @@ export function AuthModal() {
           {tab === "login" ? (
             <>
               <div>
-                <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">邮箱或用户名</label>
+                <label htmlFor="auth-identifier" className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">邮箱或用户名</label>
                 <input
+                  id="auth-identifier"
                   required
-                  autoFocus
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder="demo@ainexus.dev"
@@ -120,8 +160,9 @@ export function AuthModal() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">密码</label>
+                <label htmlFor="auth-login-password" className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">密码</label>
                 <input
+                  id="auth-login-password"
                   required
                   type="password"
                   value={password}
@@ -134,11 +175,11 @@ export function AuthModal() {
           ) : (
             <>
               <div>
-                <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">邮箱</label>
+                <label htmlFor="auth-email" className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">邮箱</label>
                 <input
+                  id="auth-email"
                   required
                   type="email"
-                  autoFocus
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@company.com"
@@ -147,8 +188,9 @@ export function AuthModal() {
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">用户名</label>
+                  <label htmlFor="auth-username" className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">用户名</label>
                   <input
+                    id="auth-username"
                     required
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
@@ -157,8 +199,9 @@ export function AuthModal() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">显示昵称</label>
+                  <label htmlFor="auth-display-name" className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">显示昵称</label>
                   <input
+                    id="auth-display-name"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     placeholder="张工程师"
@@ -167,8 +210,9 @@ export function AuthModal() {
                 </div>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">密码（至少 6 位）</label>
+                <label htmlFor="auth-register-password" className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">密码（至少 6 位）</label>
                 <input
+                  id="auth-register-password"
                   required
                   type="password"
                   minLength={6}

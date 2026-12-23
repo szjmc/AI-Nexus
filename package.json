@@ -15,7 +15,11 @@
     "db:upgrade-projects": "tsx src/db/upgrade-projects.ts",
     "test:projects": "tsx --test src/lib/project-studio.test.ts",
     "runtime:agent": "tsx agent/start.ts",
-    "test:runtime": "tsx --test src/runtime/*.test.ts"
+    "test:runtime": "tsx --test src/runtime/*.test.ts",
+    "test:learning": "tsx --test src/lib/learning/*.test.ts",
+    "test:interview": "tsx --test src/lib/interview/*.test.ts",
+    "test:career": "tsx --test src/lib/career/*.test.ts",
+    "test:models": "tsx --test src/lib/model-registry/*.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/noto-sans-sc": "^5.3.2",

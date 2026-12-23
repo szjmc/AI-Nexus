@@ -60,6 +60,7 @@ export function TopNav() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const canManageContent = user?.roleCode === "admin" || user?.roleCode === "editor";
 
   return (
     <header className="sticky top-0 z-50 h-16 w-full border-b border-[var(--border-default)] bg-[var(--bg-surface)]">
@@ -127,9 +128,11 @@ export function TopNav() {
                   <Link href="/interview" onClick={() => setMoreOpen(false)} className="flex items-center gap-2 rounded-md px-2.5 py-2 text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]">
                     <GraduationCap className="h-3.5 w-3.5 text-[var(--accent)]" /> 面试训练
                   </Link>
-                  <Link href="/admin" onClick={() => setMoreOpen(false)} className="flex items-center gap-2 rounded-md px-2.5 py-2 text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]">
-                    <Settings className="h-3.5 w-3.5 text-[var(--accent)]" /> 内容管理后台
-                  </Link>
+                  {canManageContent && (
+                    <Link href="/admin" onClick={() => setMoreOpen(false)} className="flex items-center gap-2 rounded-md px-2.5 py-2 text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]">
+                      <Settings className="h-3.5 w-3.5 text-[var(--accent)]" /> 内容管理后台
+                    </Link>
+                  )}
                 </div>
               </>
             )}
@@ -212,7 +215,7 @@ export function TopNav() {
                     <Link href="/profile" onClick={() => setMenuOpen(false)} className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]">
                       <User className="h-3.5 w-3.5" /> 个人学习中心
                     </Link>
-                    {(user.roleCode === "admin" || user.roleCode === "editor") && (
+                    {canManageContent && (
                       <Link href="/admin" onClick={() => setMenuOpen(false)} className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]">
                         <Settings className="h-3.5 w-3.5" /> 知识内容管理后台 (CMS)
                       </Link>
@@ -254,7 +257,7 @@ export function TopNav() {
       {mobileOpen && (
         <div id="mobile-primary-navigation" className="xl:hidden border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3">
           <div className="grid grid-cols-2 gap-1">
-            {[{ href: "/", label: "首页" }, ...PRIMARY_NAV, { href: "/paths", label: "学习路线" }, { href: "/interview", label: "面试训练" }, { href: "/admin", label: "管理后台" }].map((item) => (
+            {[{ href: "/", label: "首页" }, ...PRIMARY_NAV, { href: "/paths", label: "学习路线" }, { href: "/interview", label: "面试训练" }, ...(canManageContent ? [{ href: "/admin", label: "管理后台" }] : [])].map((item) => (
               <Link
                 key={item.href}
                 href={item.href}

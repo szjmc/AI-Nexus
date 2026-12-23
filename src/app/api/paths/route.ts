@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { learningPaths, learningPathNodes, knowledgeNodes, knowledgeDomains, masteryRecords } from "@/db/schema";
+import { learningPaths, learningPathNodes, knowledgeNodes, knowledgeDomains, masteryRecords, knowledgeRelations } from "@/db/schema";
 import { asc, eq } from "drizzle-orm";
 import { getActiveOrDemoUser } from "@/lib/auth";
 import { MASTERY_META } from "@/lib/utils";
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const { user, isDemoPreview } = await getActiveOrDemoUser(true);
-    const [paths, pathNodes, masteries] = await Promise.all([
+    const [paths, pathNodes, masteries, allNodes, relations] = await Promise.all([
       db.select().from(learningPaths).orderBy(asc(learningPaths.sortOrder)),
       db
         .select({
@@ -29,6 +29,8 @@ export async function GET() {
         .innerJoin(knowledgeDomains, eq(knowledgeNodes.domainId, knowledgeDomains.id))
         .orderBy(asc(learningPathNodes.stageOrder), asc(learningPathNodes.nodeOrder)),
       user ? db.select().from(masteryRecords).where(eq(masteryRecords.userId, user.id)) : Promise.resolve([]),
+      db.select({ id: knowledgeNodes.id, slug: knowledgeNodes.slug, title: knowledgeNodes.title }).from(knowledgeNodes),
+      db.select().from(knowledgeRelations).where(eq(knowledgeRelations.relationType, "prerequisite")),
     ]);
 
     const mMap = new Map(masteries.map((m) => [m.nodeId, m]));
@@ -69,7 +71,14 @@ export async function GET() {
       };
     });
 
-    return NextResponse.json({ paths: result, isDemoPreview });
+    const nodeById = new Map(allNodes.map(node => [node.id, node]));
+    const dependencies = relations.map(relation => {
+      const source = nodeById.get(relation.sourceNodeId);
+      const target = nodeById.get(relation.targetNodeId);
+      if (!source || !target) throw new Error("知识前置关系包含不存在的节点");
+      return { source: source.slug, sourceTitle: source.title, target: target.slug };
+    });
+    return NextResponse.json({ paths: result, isDemoPreview, dependencies });
   } catch (err) {
     console.error("[GET /api/paths]", err);
     return NextResponse.json({ error: "加载学习路线失败" }, { status: 500 });
